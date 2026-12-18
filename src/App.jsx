@@ -564,7 +564,7 @@ const App = () => {
   }
 
   return (
-    <div className="portal-shell">
+    <div className={`portal-shell ${darkMode ? "portal-dark" : ""}`}>
       {showConfetti && <Confetti recycle={false} numberOfPieces={500} />}
 
       {/* Enhanced Sidebar */}
