@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import './index.css';
 import Confetti from 'react-confetti'; 
 import * as XLSX from 'xlsx'; 
@@ -14,10 +14,10 @@ import {
 } from 'firebase/firestore';
 import { 
   LayoutDashboard, List, Building2, History, Search, Plus, 
-  Moon, Sun, LogOut, XCircle, Edit2, Trash2, Zap, 
-  CheckCircle2, Clock, UserCircle, UploadCloud, ChevronLeft, 
-  ChevronRight, Download, Upload, Filter, TrendingUp, Users,
-  FileText, AlertCircle, Calendar, Mail, Phone, MapPin, Award
+  Moon, Sun, LogOut, XCircle, Edit2, Trash2, 
+  CheckCircle2, Clock, UserCircle, 
+  Download, Upload, Users,
+  FileText, Calendar, Mail, Phone, Award
 } from 'lucide-react';
 
 // --- Firebase Configuration ---
