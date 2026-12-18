@@ -466,14 +466,14 @@ const App = () => {
 
   if (!adminUser) {
     return (
-      <div className={`flex items-center justify-center min-h-screen ${bgClass} relative overflow-hidden`}>
+      <div className="portal-login-bg relative overflow-hidden">
         {/* Animated Background */}
         <div className="absolute inset-0 overflow-hidden">
           <div className="absolute top-0 left-1/4 w-96 h-96 bg-blue-600/10 rounded-full blur-3xl animate-pulse" />
           <div className="absolute bottom-0 right-1/4 w-96 h-96 bg-emerald-600/10 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '1s' }} />
         </div>
 
-        <div className={`relative w-full max-w-md p-10 rounded-3xl border ${cardClass} backdrop-blur-xl`}>
+        <div className="portal-login-card relative">
           <div className="text-center mb-8">
             <div className="inline-flex items-center justify-center w-20 h-20 mb-4 rounded-2xl bg-gradient-to-br from-blue-600 to-blue-700 shadow-xl shadow-blue-600/20">
               <img src={aiimsLogo} className="w-12 h-12 object-contain" alt="AIIMS" />
@@ -531,7 +531,7 @@ const App = () => {
           </form>
 
           <div className="mt-6 text-center text-xs opacity-40">
-            <p>© 2025 AIIMS Raipur. All rights reserved.</p>
+            <p>© 2026 AIIMS Raipur. All rights reserved.</p>
           </div>
         </div>
       </div>
@@ -547,13 +547,13 @@ const App = () => {
   }
 
   return (
-    <div className={`flex h-screen w-full ${bgClass} relative`}>
+    <div className="portal-shell">
       {showConfetti && <Confetti recycle={false} numberOfPieces={500} />}
 
       {/* Enhanced Sidebar */}
-      <aside className={`w-72 border-r ${darkMode ? 'border-slate-800 bg-slate-950' : 'border-slate-200 bg-white'} flex flex-col`}>
+      <aside className="portal-sidebar">
         {/* Logo Section */}
-        <div className="p-6 border-b border-slate-800/50">
+        <div className="portal-brand">
           <div className="flex items-center gap-3 mb-4">
             <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-blue-700 flex items-center justify-center shadow-lg shadow-blue-600/20">
               <img src={aiimsLogo} className="w-6 h-6 object-contain" alt="AIIMS Logo" />
@@ -573,7 +573,7 @@ const App = () => {
         </div>
 
         {/* Navigation */}
-        <nav className="flex-1 px-4 py-6 space-y-1 overflow-y-auto">
+        <nav className="portal-nav">
           {[
             { id: 'dashboard', icon: LayoutDashboard, label: 'Dashboard', badge: null },
             { id: 'registry', icon: List, label: 'Staff Registry', badge: stats.total },
@@ -628,7 +628,7 @@ const App = () => {
       </aside>
 
       {/* Main Content Area */}
-      <main className="flex-1 flex flex-col min-w-0 overflow-hidden">
+      <main className="portal-main flex flex-col min-w-0">
         {/* Enhanced Header */}
         <header className={`h-20 border-b ${darkMode ? 'border-slate-800 bg-slate-950/50' : 'border-slate-200 bg-white/50'} backdrop-blur-xl flex items-center justify-between px-8`}>
           <div>
@@ -664,7 +664,7 @@ const App = () => {
           </div>
         </header>
 
-        <div className="flex-1 overflow-y-auto p-8">
+        <div className="portal-content">
           {activeView === 'dashboard' && (
             <div className="space-y-8 max-w-7xl mx-auto">
               {/* Stats Grid */}
@@ -673,14 +673,14 @@ const App = () => {
                   icon={Users} 
                   label="Total Staff" 
                   value={stats.total} 
-                  trend={12}
+                  
                   darkMode={darkMode}
                 />
                 <StatCard 
                   icon={CheckCircle2} 
                   label="Compliant" 
                   value={stats.compliant} 
-                  trend={8}
+                  
                   darkMode={darkMode}
                 />
                 <StatCard 
@@ -693,7 +693,7 @@ const App = () => {
                   icon={Award} 
                   label="Compliance Rate" 
                   value={`${stats.percentage}%`} 
-                  trend={5}
+                  
                   darkMode={darkMode}
                 />
               </div>
