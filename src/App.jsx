@@ -149,6 +149,7 @@ const App = () => {
     const auditSnapshots = {};
     const resolvedEmployeePaths = new Set();
     const resolvedAuditPaths = new Set();
+    let writePathsSelected = false;
 
     const normalizeEmployee = (item) => {
       const status = String(item.status || '').toLowerCase();
@@ -180,7 +181,10 @@ const App = () => {
     };
 
     const finishLoadingIfReady = () => {
-      if (resolvedEmployeePaths.size === UNDERTAKINGS_PATHS.length && resolvedAuditPaths.size === AUDIT_LOGS_PATHS.length) {
+      if (!writePathsSelected
+        && resolvedEmployeePaths.size === UNDERTAKINGS_PATHS.length
+        && resolvedAuditPaths.size === AUDIT_LOGS_PATHS.length) {
+        writePathsSelected = true;
         setActiveUndertakingsPath(chooseWritablePath(employeeSnapshots, UNDERTAKINGS_PATHS, UNDERTAKINGS_PATHS[0]));
         setActiveAuditLogsPath(chooseWritablePath(auditSnapshots, AUDIT_LOGS_PATHS, AUDIT_LOGS_PATHS[0]));
         setIsLoadingData(false);
