@@ -32,7 +32,10 @@ The application currently reads several legacy Firestore collection locations an
 
 ## Import and export
 
-Excel imports should be reviewed before committing large or sensitive datasets. Exports may contain personal information and must be stored and shared only through institutionally approved channels.
+- Staff imports use CSV files (maximum 5 MB) with the headers: `First Name`, `Last Name`, `Email`, `Department`, `Phone`, `Position`, and `Status`.
+- A starter template is available at `docs/staff-import-template.csv`.
+- The application generates XLSX exports; it does not parse uploaded XLS/XLSX workbooks in the browser. This avoids exposing the administrative session to known vulnerabilities in older SheetJS file-reading code.
+- Review imported rows before committing large or sensitive datasets. Exports may contain personal information and must be stored and shared only through institutionally approved channels.
 
 ## Deployment
 
