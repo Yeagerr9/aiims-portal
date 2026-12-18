@@ -563,7 +563,7 @@ const App = () => {
               <p className="text-xs opacity-40">Compliance System</p>
             </div>
           </div>
-          <div className="flex items-center gap-2 p-3 rounded-lg bg-blue-500/5 border border-blue-500/10">
+          <div className="portal-user flex items-center gap-2 p-3 rounded-lg bg-blue-500/5 border border-blue-500/10">
             <UserCircle className="w-4 h-4 text-blue-600" />
             <div className="flex-1 min-w-0">
               <p className="text-xs font-medium truncate">{adminUser.email}</p>
@@ -607,7 +607,7 @@ const App = () => {
         </nav>
 
         {/* Footer Actions */}
-        <div className={`p-4 border-t ${darkMode ? 'border-slate-800' : 'border-slate-200'} space-y-2`}>
+        <div className="portal-sidebar-footer">
           <button 
             onClick={() => setDarkMode(!darkMode)}
             className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all ${
@@ -630,9 +630,9 @@ const App = () => {
       {/* Main Content Area */}
       <main className="portal-main flex flex-col min-w-0">
         {/* Enhanced Header */}
-        <header className={`h-20 border-b ${darkMode ? 'border-slate-800 bg-slate-950/50' : 'border-slate-200 bg-white/50'} backdrop-blur-xl flex items-center justify-between px-8`}>
+        <header className="portal-topbar">
           <div>
-            <h2 className="text-2xl font-bold capitalize mb-1">{activeView}</h2>
+            <h2 className="portal-title">{activeView === "registry" ? "Staff Registry" : activeView === "audit" ? "Audit Trail" : activeView === "departments" ? "Departments" : "Dashboard"}</h2>
             <p className="text-xs opacity-40">Last updated: {new Date().toLocaleString()}</p>
           </div>
           <div className="flex items-center gap-3">
