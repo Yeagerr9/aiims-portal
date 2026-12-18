@@ -94,7 +94,7 @@ const StatCard = ({ icon, label, value, trend, darkMode }) => {
 
 const App = () => {
   const [adminUser, setAdminUser] = useState(null); 
-  const [darkMode, setDarkMode] = useState(true); 
+  const [darkMode, setDarkMode] = useState(false); 
   const [activeView, setActiveView] = useState('dashboard');
   const [isLoadingData, setIsLoadingData] = useState(true);
   const [employees, setEmployees] = useState([]);
