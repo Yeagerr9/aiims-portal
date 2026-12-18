@@ -8,7 +8,7 @@ import {
   getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, sendPasswordResetEmail, getIdTokenResult
 } from 'firebase/auth';
 import { 
-  getFirestore, collection, doc, setDoc, 
+  getFirestore, collection, doc, 
   onSnapshot, query, orderBy, writeBatch
 } from 'firebase/firestore';
 import { 
@@ -448,7 +448,7 @@ const App = () => {
         if (seenEmails.has(email)) { skippedDuplicates += 1; return; }
         seenEmails.add(email);
         const existing = employees.find((employee) => (employee.email || '').toLowerCase() === email);
-        const entry = { email };
+        const entry = { email, __targetPath: existing?.__collectionPath || '', __targetId: existing?.id || email };
         const optionalFields = [
           ['firstName', ['First Name', 'FirstName']],
           ['lastName', ['Last Name', 'LastName']],
@@ -490,11 +490,15 @@ const App = () => {
         const chunk = validRows.slice(chunkIndex * chunkSize, (chunkIndex + 1) * chunkSize);
         const batch = writeBatch(db);
         chunk.forEach((entry) => {
+          const targetPath = entry.__targetPath ? entry.__targetPath.split('|') : activeUndertakingsPath;
+          const targetId = entry.__targetId || entry.email;
           const payload = { ...entry, updatedAt: now };
+          delete payload.__targetPath;
+          delete payload.__targetId;
           if (Object.prototype.hasOwnProperty.call(entry, 'undertakingReceived')) {
             payload.status = entry.undertakingReceived ? 'Accepted' : 'Pending';
           }
-          batch.set(doc(db, ...activeUndertakingsPath, entry.email), payload, { merge: true });
+          batch.set(doc(db, ...targetPath, targetId), payload, { merge: true });
         });
         const auditRef = doc(collection(db, ...activeAuditLogsPath));
         batch.set(auditRef, {
