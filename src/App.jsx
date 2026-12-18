@@ -746,29 +746,22 @@ const App = () => {
                 <StatCard 
                   icon={Users} 
                   label="Total Staff" 
-                  value={stats.total} 
-                  
-                  darkMode={darkMode}
+                  value={stats.total}
                 />
                 <StatCard 
                   icon={CheckCircle2} 
                   label="Compliant" 
-                  value={stats.compliant} 
-                  
-                  darkMode={darkMode}
+                  value={stats.compliant}
                 />
                 <StatCard 
                   icon={Clock} 
                   label="Pending" 
-                  value={stats.pending} 
-                  darkMode={darkMode}
+                  value={stats.pending}
                 />
                 <StatCard 
                   icon={Award} 
                   label="Compliance Rate" 
-                  value={`${stats.percentage}%`} 
-                  
-                  darkMode={darkMode}
+                  value={`${stats.percentage}%`}
                 />
               </div>
 
