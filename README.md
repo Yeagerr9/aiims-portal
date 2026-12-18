@@ -1,16 +1,39 @@
-# React + Vite
+# AIIMS Raipur Staff Compliance Portal
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+An administrative portal for maintaining staff undertaking records, departmental compliance summaries, spreadsheet imports/exports, and an audit trail.
 
-Currently, two official plugins are available:
+## Technology
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+- React 19 and Vite
+- Firebase Authentication
+- Cloud Firestore
+- XLSX import/export
 
-## React Compiler
+## Local development
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+```bash
+npm ci
+npm run dev
+npm run lint
+npm run build
+```
 
-## Expanding the ESLint configuration
+## Firebase configuration and access control
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+The browser Firebase configuration identifies the Firebase project; its API key is not a substitute for access control. Before operational use, verify all of the following:
+
+1. Firebase Authentication is restricted to approved institutional administrators.
+2. Firestore Security Rules enforce authorization for every read, create, update, and delete. Do not rely on hidden UI controls or client-side checks.
+3. Only the intended administrator roles can access staff records and audit logs.
+4. Firebase App Check, authorized domains, usage monitoring, backups, and recovery arrangements are reviewed and configured as appropriate.
+5. Data minimization, retention, audit review, and incident-handling requirements are approved by the institution.
+
+The application currently reads several legacy Firestore collection locations and merges matching records. Review and consolidate these locations only after validating the live database and migration requirements.
+
+## Import and export
+
+Excel imports should be reviewed before committing large or sensitive datasets. Exports may contain personal information and must be stored and shared only through institutionally approved channels.
+
+## Deployment
+
+Firebase Hosting is configured to publish the Vite build output from `dist`. Review the Firebase project, GitHub Actions secrets, access permissions, and preview/live deployment workflows before merging or publishing changes.
