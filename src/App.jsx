@@ -1,23 +1,22 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import './index.css';
 import Confetti from 'react-confetti'; 
-import * as XLSX from 'xlsx'; 
 import aiimsLogo from './assets/logo.png';
 
 import { initializeApp } from 'firebase/app';
 import { 
-  getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, sendPasswordResetEmail
+  getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, sendPasswordResetEmail, getIdTokenResult
 } from 'firebase/auth';
 import { 
-  getFirestore, collection, doc, setDoc, deleteDoc, 
-  onSnapshot, query, addDoc, orderBy, writeBatch, collectionGroup
+  getFirestore, collection, doc, 
+  onSnapshot, query, orderBy, writeBatch
 } from 'firebase/firestore';
 import { 
   LayoutDashboard, List, Building2, History, Search, Plus, 
-  Moon, Sun, LogOut, XCircle, Edit2, Trash2, Zap, 
-  CheckCircle2, Clock, UserCircle, UploadCloud, ChevronLeft, 
-  ChevronRight, Download, Upload, Filter, TrendingUp, Users,
-  FileText, AlertCircle, Calendar, Mail, Phone, MapPin, Award
+  Moon, Sun, LogOut, XCircle, Edit2, Trash2, 
+  CheckCircle2, Clock, UserCircle, 
+  Download, Upload, Users,
+  FileText, Calendar, Mail, Phone, Award
 } from 'lucide-react';
 
 // --- Firebase Configuration ---
@@ -45,8 +44,6 @@ const AUDIT_LOGS_PATHS = [
   ['organization_data', ORG_ID, 'audit_logs'],
   ['audit_logs'],
 ];
-const UNDERTAKINGS_GROUP = 'undertakings';
-const AUDIT_LOGS_GROUP = 'audit_logs';
 
 // --- Enhanced Shared UI Components ---
 const StatusBadge = ({ status }) => {
@@ -65,36 +62,20 @@ const StatusBadge = ({ status }) => {
   );
 };
 
-const StatCard = ({ icon, label, value, trend, darkMode }) => {
+const StatCard = ({ icon, label, value }) => {
   const IconComponent = icon;
-  const cardClass = darkMode 
-    ? "bg-gradient-to-br from-slate-900 to-slate-800 border-slate-700" 
-    : "bg-gradient-to-br from-white to-slate-50 border-slate-200 shadow-sm";
-  
   return (
-    <div className={`p-6 rounded-2xl border ${cardClass} group hover:scale-[1.02] transition-all duration-300`}>
-      <div className="flex items-start justify-between mb-4">
-        <div className={`p-3 rounded-xl ${darkMode ? 'bg-blue-500/10' : 'bg-blue-500/5'}`}>
-          <IconComponent className="w-5 h-5 text-blue-600" />
-        </div>
-        {trend && (
-          <div className="flex items-center gap-1 text-xs font-semibold text-emerald-600">
-            <TrendingUp className="w-3 h-3" />
-            {trend}%
-          </div>
-        )}
-      </div>
-      <div className="space-y-1">
-        <p className="text-sm font-medium opacity-60">{label}</p>
-        <p className="text-3xl font-bold tracking-tight">{value}</p>
-      </div>
+    <div className="portal-card portal-stat">
+      <div className="portal-stat-icon"><IconComponent className="w-5 h-5" aria-hidden="true" /></div>
+      <p className="portal-stat-value">{value}</p>
+      <p className="portal-stat-label">{label}</p>
     </div>
   );
 };
 
 const App = () => {
   const [adminUser, setAdminUser] = useState(null); 
-  const [darkMode, setDarkMode] = useState(true); 
+  const [darkMode, setDarkMode] = useState(false); 
   const [activeView, setActiveView] = useState('dashboard');
   const [isLoadingData, setIsLoadingData] = useState(true);
   const [employees, setEmployees] = useState([]);
@@ -110,6 +91,7 @@ const App = () => {
   const [activeUndertakingsPath, setActiveUndertakingsPath] = useState(UNDERTAKINGS_PATHS[0]);
   const [activeAuditLogsPath, setActiveAuditLogsPath] = useState(AUDIT_LOGS_PATHS[0]);
   const [showConfetti, setShowConfetti] = useState(false);
+  const [isImporting, setIsImporting] = useState(false);
   const fileInputRef = useRef(null);
   const [formData, setFormData] = useState({ 
     firstName: '', 
@@ -128,11 +110,30 @@ const App = () => {
     : "bg-white border-slate-200 shadow-sm";
 
   useEffect(() => {
-    const unsubAuth = onAuthStateChanged(auth, (user) => {
-      setAdminUser(user && !user.isAnonymous ? user : null);
-    });
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (!user || user.isAnonymous) {
+        setAdminUser(null);
+        return;
+      }
 
-    return () => unsubAuth();
+      try {
+        const token = await getIdTokenResult(user, true);
+        if (token.claims.admin !== true || token.claims.organization_id !== ORG_ID) {
+          setLoginError('This account is not authorised for the AIIMS Raipur Compliance Portal. Contact the portal administrator.');
+          await signOut(auth);
+          setAdminUser(null);
+          return;
+        }
+        setLoginError('');
+        setAdminUser(user);
+      } catch (error) {
+        console.error('Unable to verify administrator permissions:', error);
+        setLoginError('Unable to verify administrator permissions. Please sign in again or contact the portal administrator.');
+        await signOut(auth);
+        setAdminUser(null);
+      }
+    });
+    return () => unsubscribe();
   }, []);
 
   useEffect(() => {
@@ -146,46 +147,48 @@ const App = () => {
     setIsLoadingData(true);
     const employeeSnapshots = {};
     const auditSnapshots = {};
-    let hasResolvedInitialLoad = false;
+    const resolvedEmployeePaths = new Set();
+    const resolvedAuditPaths = new Set();
+    let writePathsSelected = false;
 
     const normalizeEmployee = (item) => {
       const status = String(item.status || '').toLowerCase();
       const statusImpliesUndertaking = ['accepted', 'compliant', 'done', 'verified', 'yes', 'true', '1'].includes(status);
-      return {
-        ...item,
-        undertakingReceived: item.undertakingReceived ?? statusImpliesUndertaking,
-      };
+      return { ...item, undertakingReceived: item.undertakingReceived ?? statusImpliesUndertaking };
     };
 
-    const flattenAndMerge = (snapshotMap, type) => {
+    const flattenAndMerge = (snapshotMap) => {
       const merged = new Map();
-
-      Object.entries(snapshotMap).forEach(([pathKey, docs]) => {
+      Object.values(snapshotMap).forEach((docs) => {
         docs.forEach((item) => {
-          const dedupeKey = item.email || item.id;
-          if (!merged.has(dedupeKey)) {
-            merged.set(dedupeKey, { ...item, sourcePath: pathKey });
-          }
+          const key = (item.email || item.id || '').toLowerCase();
+          if (!key) return;
+          const current = merged.get(key);
+          const currentDate = new Date(current?.updatedAt || 0).getTime();
+          const itemDate = new Date(item.updatedAt || 0).getTime();
+          if (!current || itemDate >= currentDate) merged.set(key, item);
         });
       });
-
-      const pathWithMostRecords = Object.entries(snapshotMap)
-        .sort((a, b) => b[1].length - a[1].length)?.[0]?.[0];
-
-      if (pathWithMostRecords) {
-        const parsedPath = pathWithMostRecords.split('|');
-        const isWritableCollectionPath = parsedPath.length % 2 === 1 && parsedPath[0] !== 'group';
-
-        if (isWritableCollectionPath) {
-          if (type === 'employees') {
-            setActiveUndertakingsPath(parsedPath);
-          } else {
-            setActiveAuditLogsPath(parsedPath);
-          }
-        }
-      }
-
       return Array.from(merged.values());
+    };
+
+    const chooseWritablePath = (snapshotMap, candidatePaths, fallback) => {
+      const available = candidatePaths
+        .map((parts) => ({ key: parts.join('|'), count: snapshotMap[parts.join('|')]?.length ?? -1 }))
+        .filter((entry) => entry.count >= 0)
+        .sort((a, b) => b.count - a.count);
+      return available.length ? available[0].key.split('|') : fallback;
+    };
+
+    const finishLoadingIfReady = () => {
+      if (!writePathsSelected
+        && resolvedEmployeePaths.size === UNDERTAKINGS_PATHS.length
+        && resolvedAuditPaths.size === AUDIT_LOGS_PATHS.length) {
+        writePathsSelected = true;
+        setActiveUndertakingsPath(chooseWritablePath(employeeSnapshots, UNDERTAKINGS_PATHS, UNDERTAKINGS_PATHS[0]));
+        setActiveAuditLogsPath(chooseWritablePath(auditSnapshots, AUDIT_LOGS_PATHS, AUDIT_LOGS_PATHS[0]));
+        setIsLoadingData(false);
+      }
     };
 
     const employeeUnsubs = UNDERTAKINGS_PATHS.map((pathParts) => {
@@ -193,19 +196,19 @@ const App = () => {
       return onSnapshot(
         query(collection(db, ...pathParts)),
         (snap) => {
-          employeeSnapshots[pathKey] = snap.docs.map((d) => normalizeEmployee({ id: d.id, ...d.data(), __collectionPath: pathKey }));
-          setEmployees(flattenAndMerge(employeeSnapshots, 'employees'));
-          if (!hasResolvedInitialLoad) {
-            hasResolvedInitialLoad = true;
-            setIsLoadingData(false);
-          }
+          employeeSnapshots[pathKey] = snap.docs.map((item) => normalizeEmployee({
+            id: item.id,
+            ...item.data(),
+            __collectionPath: pathKey,
+          }));
+          resolvedEmployeePaths.add(pathKey);
+          setEmployees(flattenAndMerge(employeeSnapshots));
+          finishLoadingIfReady();
         },
         (error) => {
-          console.error(`Unable to read employees from ${pathParts.join('/')}:`, error);
-          if (!hasResolvedInitialLoad) {
-            hasResolvedInitialLoad = true;
-            setIsLoadingData(false);
-          }
+          console.error('Unable to read staff records from ' + pathParts.join('/') + ':', error);
+          resolvedEmployeePaths.add(pathKey);
+          finishLoadingIfReady();
         }
       );
     });
@@ -215,60 +218,29 @@ const App = () => {
       return onSnapshot(
         query(collection(db, ...pathParts), orderBy('timestamp', 'desc')),
         (snap) => {
-          auditSnapshots[pathKey] = snap.docs.map((d) => ({ id: d.id, ...d.data(), __collectionPath: pathKey }));
-          const mergedLogs = flattenAndMerge(auditSnapshots, 'audit').sort(
+          auditSnapshots[pathKey] = snap.docs.map((item) => ({
+            id: item.id,
+            ...item.data(),
+            __collectionPath: pathKey,
+          }));
+          resolvedAuditPaths.add(pathKey);
+          const mergedLogs = flattenAndMerge(auditSnapshots).sort(
             (a, b) => new Date(b.timestamp || 0) - new Date(a.timestamp || 0)
           );
           setAuditLogs(mergedLogs);
+          finishLoadingIfReady();
         },
         (error) => {
-          console.error(`Unable to read audit logs from ${pathParts.join('/')}:`, error);
+          console.error('Unable to read audit logs from ' + pathParts.join('/') + ':', error);
+          resolvedAuditPaths.add(pathKey);
+          finishLoadingIfReady();
         }
       );
     });
 
-    const groupEmployeeUnsub = onSnapshot(
-      query(collectionGroup(db, UNDERTAKINGS_GROUP)),
-      (snap) => {
-        const key = `group|${UNDERTAKINGS_GROUP}`;
-        employeeSnapshots[key] = snap.docs
-          .filter((d) => d.ref.path.includes(`/${ORG_ID}/`))
-          .map((d) => normalizeEmployee({ id: d.id, ...d.data(), __collectionPath: d.ref.parent.path.split('/').join('|') }));
-
-        setEmployees(flattenAndMerge(employeeSnapshots, 'employees'));
-        if (!hasResolvedInitialLoad) {
-          hasResolvedInitialLoad = true;
-          setIsLoadingData(false);
-        }
-      },
-      (error) => {
-        console.error('Unable to read undertakings via collectionGroup:', error);
-      }
-    );
-
-    const groupAuditUnsub = onSnapshot(
-      query(collectionGroup(db, AUDIT_LOGS_GROUP), orderBy('timestamp', 'desc')),
-      (snap) => {
-        const key = `group|${AUDIT_LOGS_GROUP}`;
-        auditSnapshots[key] = snap.docs
-          .filter((d) => d.ref.path.includes(`/${ORG_ID}/`))
-          .map((d) => ({ id: d.id, ...d.data(), __collectionPath: d.ref.parent.path.split('/').join('|') }));
-
-        const mergedLogs = flattenAndMerge(auditSnapshots, 'audit').sort(
-          (a, b) => new Date(b.timestamp || 0) - new Date(a.timestamp || 0)
-        );
-        setAuditLogs(mergedLogs);
-      },
-      (error) => {
-        console.error('Unable to read audit logs via collectionGroup:', error);
-      }
-    );
-
     return () => {
       employeeUnsubs.forEach((unsubscribe) => unsubscribe());
       auditUnsubs.forEach((unsubscribe) => unsubscribe());
-      groupEmployeeUnsub();
-      groupAuditUnsub();
     };
   }, [adminUser]);
 
@@ -309,160 +281,269 @@ const App = () => {
 
   const handleSave = async (e) => {
     e.preventDefault();
-    const isNew = !employees.find(emp => emp.email === formData.email);
-    
-    await setDoc(
-      doc(db, ...activeUndertakingsPath, formData.email), 
-      {
-        ...formData, 
-        status: formData.undertakingReceived ? 'Accepted' : 'Pending', 
-        updatedAt: new Date().toISOString()
-      }, 
-      { merge: true }
-    );
+    const normalizedEmail = String(formData.email || '').trim().toLowerCase();
+    if (!normalizedEmail) return;
 
-    // Add audit log
-    await addDoc(
-      collection(db, ...activeAuditLogsPath),
-      {
-        action: isNew ? 'Created' : 'Updated',
-        details: `${isNew ? 'Added' : 'Updated'} record for ${formData.firstName} ${formData.lastName}`,
-        timestamp: new Date().toISOString(),
-        user: adminUser.email
-      }
-    );
-
-    setIsAddModalOpen(false);
-    setFormData({ firstName: '', lastName: '', email: '', department: '', phone: '', position: '', undertakingReceived: false });
-    
-    if (formData.undertakingReceived && isNew) {
-      setShowConfetti(true);
-      setTimeout(() => setShowConfetti(false), 5000);
-    }
-  };
-
-  const handleDelete = async (empId, empName) => {
-    if (window.confirm(`Are you sure you want to delete ${empName}?`)) {
-      await deleteDoc(doc(db, ...activeUndertakingsPath, empId));
-      
-      await addDoc(
-        collection(db, ...activeAuditLogsPath),
-        {
-          action: 'Deleted',
-          details: `Removed record for ${empName}`,
-          timestamp: new Date().toISOString(),
-          user: adminUser.email
-        }
-      );
-    }
-  };
-
-  const exportToExcel = () => {
-    const exportData = employees.map(emp => ({
-      'First Name': emp.firstName,
-      'Last Name': emp.lastName,
-      'Email': emp.email,
-      'Department': emp.department,
-      'Phone': emp.phone || 'N/A',
-      'Position': emp.position || 'N/A',
-      'Status': emp.undertakingReceived ? 'Compliant' : 'Pending',
-      'Updated': emp.updatedAt ? new Date(emp.updatedAt).toLocaleDateString() : 'N/A'
-    }));
-
-    const ws = XLSX.utils.json_to_sheet(exportData);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Staff Records');
-    XLSX.writeFile(wb, `AIIMS_Staff_Records_${new Date().toISOString().split('T')[0]}.xlsx`);
-  };
-
-  const handleImportExcel = async (event) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-
-    const getCellValue = (row, labels) => {
-      for (const label of labels) {
-        if (row[label] !== undefined && row[label] !== null && String(row[label]).trim() !== '') {
-          return String(row[label]).trim();
-        }
-      }
-      return '';
-    };
+    const isNew = !employees.some((employee) => (employee.email || '').toLowerCase() === normalizedEmail);
+    const targetPath = formData.__collectionPath ? formData.__collectionPath.split('|') : activeUndertakingsPath;
+    const targetId = formData.id || normalizedEmail;
+    const recordData = Object.fromEntries(Object.entries(formData).filter(([key]) => !['id', 'sourcePath', '__collectionPath'].includes(key)));
+    const now = new Date().toISOString();
 
     try {
-      const buffer = await file.arrayBuffer();
-      const workbook = XLSX.read(buffer, { type: 'array' });
-      const sheet = workbook.Sheets[workbook.SheetNames[0]];
-      const rows = XLSX.utils.sheet_to_json(sheet, { defval: '' });
-
-      if (!rows.length) {
-        alert('The selected Excel sheet is empty.');
-        return;
-      }
-
-      const normalized = rows
-        .map((row) => {
-          const firstName = getCellValue(row, ['First Name', 'FirstName', 'firstName']);
-          const lastName = getCellValue(row, ['Last Name', 'LastName', 'lastName']);
-          const email = getCellValue(row, ['Email', 'email', 'Email Address']);
-          const department = getCellValue(row, ['Department', 'department']);
-          const phone = getCellValue(row, ['Phone', 'Phone Number', 'phone']);
-          const position = getCellValue(row, ['Position', 'position', 'Designation']);
-          const status = getCellValue(row, ['Status', 'status', 'Undertaking Status']).toLowerCase();
-          const undertakingRaw = getCellValue(row, ['undertakingReceived', 'Undertaking Received', 'Compliant']);
-          const undertakingReceived = undertakingRaw
-            ? ['accepted', 'compliant', 'yes', 'true', '1', 'verified'].includes(undertakingRaw.toLowerCase())
-            : ['accepted', 'compliant', 'yes', 'true', '1', 'verified'].includes(status);
-
-          return {
-            firstName,
-            lastName,
-            email: email.toLowerCase(),
-            department,
-            phone,
-            position,
-            undertakingReceived,
-          };
-        })
-        .filter((row) => row.email);
-
-      if (!normalized.length) {
-        alert('No valid rows found. Make sure the Excel file has an Email column.');
-        return;
-      }
-
       const batch = writeBatch(db);
-      const now = new Date().toISOString();
-
-      normalized.forEach((entry) => {
-        batch.set(
-          doc(db, ...activeUndertakingsPath, entry.email),
-          {
-            ...entry,
-            status: entry.undertakingReceived ? 'Accepted' : 'Pending',
-            updatedAt: now,
-          },
-          { merge: true }
-        );
+      const employeeRef = doc(db, ...targetPath, targetId);
+      const auditRef = doc(collection(db, ...activeAuditLogsPath));
+      batch.set(employeeRef, {
+        ...recordData,
+        email: normalizedEmail,
+        status: formData.undertakingReceived ? 'Accepted' : 'Pending',
+        updatedAt: now,
+      }, { merge: true });
+      batch.set(auditRef, {
+        action: isNew ? 'Created' : 'Updated',
+        details: (isNew ? 'Added' : 'Updated') + ' record for ' + formData.firstName + ' ' + formData.lastName,
+        timestamp: now,
+        user: adminUser.email,
       });
-
       await batch.commit();
 
-      await addDoc(collection(db, ...activeAuditLogsPath), {
-        action: 'Imported',
-        details: `Imported ${normalized.length} staff record(s) from Excel`,
-        timestamp: now,
-        user: adminUser?.email || 'System',
-      });
-
-      alert(`Successfully imported ${normalized.length} staff record(s).`);
+      setIsAddModalOpen(false);
+      setFormData({ firstName: '', lastName: '', email: '', department: '', phone: '', position: '', undertakingReceived: false });
+      if (formData.undertakingReceived && isNew) {
+        setShowConfetti(true);
+        setTimeout(() => setShowConfetti(false), 3000);
+      }
     } catch (error) {
-      console.error('Excel import failed:', error);
-      alert(`Excel import failed: ${error.message}`);
-    } finally {
-      event.target.value = '';
+      console.error('Unable to save staff record and audit event:', error);
+      alert('Unable to save the staff record. No change was committed: ' + error.message);
     }
   };
 
+  const handleDelete = async (employee, empName) => {
+    if (!window.confirm('Are you sure you want to delete ' + empName + '?')) return;
+    const targetPath = employee.__collectionPath ? employee.__collectionPath.split('|') : activeUndertakingsPath;
+
+    try {
+      const batch = writeBatch(db);
+      const employeeRef = doc(db, ...targetPath, employee.id);
+      const auditRef = doc(collection(db, ...activeAuditLogsPath));
+      batch.delete(employeeRef);
+      batch.set(auditRef, {
+        action: 'Deleted',
+        details: 'Removed record for ' + empName,
+        timestamp: new Date().toISOString(),
+        user: adminUser.email,
+      });
+      await batch.commit();
+    } catch (error) {
+      console.error('Unable to delete staff record and audit event:', error);
+      alert('Unable to delete the staff record. No change was committed: ' + error.message);
+    }
+  };
+  const exportToCsv = () => {
+    const columns = [
+      ['First Name', (employee) => employee.firstName],
+      ['Last Name', (employee) => employee.lastName],
+      ['Email', (employee) => employee.email],
+      ['Department', (employee) => employee.department],
+      ['Phone', (employee) => employee.phone || ''],
+      ['Position', (employee) => employee.position || ''],
+      ['Status', (employee) => employee.undertakingReceived ? 'Compliant' : 'Pending'],
+      ['Updated', (employee) => employee.updatedAt ? new Date(employee.updatedAt).toLocaleDateString() : ''],
+    ];
+    const escapeCell = (value) => {
+      let text = String(value ?? '');
+      if (/^\s*[=+@-]/.test(text)) text = "'" + text;
+      return '"' + text.replace(/"/g, '""') + '"';
+    };
+    const rows = [
+      columns.map(([heading]) => escapeCell(heading)).join(','),
+      ...employees.map((employee) => columns.map(([, value]) => escapeCell(value(employee))).join(',')),
+    ];
+    const blob = new Blob(['\uFEFF' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = 'AIIMS_Staff_Records_' + new Date().toISOString().split('T')[0] + '.csv';
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(url);
+  };
+  const handleImportCsv = async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    const resetInput = () => { event.target.value = ''; };
+    const maxFileBytes = 5 * 1024 * 1024;
+    if (file.size > maxFileBytes) {
+      alert('The CSV file is larger than the 5 MB import limit.');
+      resetInput();
+      return;
+    }
+
+    const parseCsv = (input) => {
+      const source = input.replace(/^\uFEFF/, '');
+      const records = [];
+      let row = [];
+      let field = '';
+      let quoted = false;
+      let quoteClosed = false;
+      for (let i = 0; i < source.length; i += 1) {
+        const character = source[i];
+        if (quoted) {
+          if (character === '"' && source[i + 1] === '"') { field += '"'; i += 1; }
+          else if (character === '"') { quoted = false; quoteClosed = true; }
+          else field += character;
+        } else if (quoteClosed && character !== ',' && character !== '\n' && character !== '\r' && character.trim() !== '') {
+          throw new Error('Unexpected character after a quoted CSV field.');
+        } else if (character === '"') {
+          if (field.length || quoteClosed) throw new Error('Unexpected quotation mark in CSV field.');
+          quoted = true;
+        } else if (character === ',') {
+          row.push(field); field = ''; quoteClosed = false;
+        } else if (character === '\n' || character === '\r') {
+          if (character === '\r' && source[i + 1] === '\n') i += 1;
+          row.push(field);
+          if (row.some((cell) => String(cell).trim() !== '')) records.push(row);
+          row = []; field = ''; quoteClosed = false;
+        } else if (!quoteClosed) {
+          field += character;
+        }
+      }
+      if (quoted) throw new Error('The CSV contains an unmatched quotation mark.');
+      if (field.length || row.length) {
+        row.push(field);
+        if (row.some((cell) => String(cell).trim() !== '')) records.push(row);
+      }
+      return records;
+    };
+    const normalizeHeader = (value) => String(value || '').trim().toLowerCase().replace(/[\s_-]+/g, '');
+    const positiveStatuses = ['accepted', 'compliant', 'yes', 'true', '1', 'verified'];
+    const negativeStatuses = ['pending', 'notified', 'notaccepted', 'notreceived', 'no', 'false', '0'];
+
+    let committedCount = 0;
+    setIsImporting(true);
+    try {
+      const records = parseCsv(await file.text());
+      if (records.length < 2) throw new Error('The CSV must contain a header row and at least one staff record.');
+      if (records.length > 10001) throw new Error('The CSV exceeds the 10,000-row import limit. Split it into smaller files.');
+      const headers = records[0].map(normalizeHeader);
+      if (headers.some((header) => !header)) throw new Error('The CSV contains an empty column heading.');
+      if (new Set(headers).size !== headers.length) throw new Error('The CSV contains duplicate column headings.');
+      if (!headers.includes('email') && !headers.includes('emailaddress')) throw new Error('A valid Email column is required.');
+
+      const dataRows = records.slice(1);
+      const getCellValue = (row, aliases) => {
+        const normalizedAliases = aliases.map(normalizeHeader);
+        const index = headers.findIndex((header) => normalizedAliases.includes(header));
+        return index < 0 ? '' : String(row[index] ?? '').trim();
+      };
+      const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      const existingByEmail = new Map(employees.map((employee) => [(employee.email || '').toLowerCase(), employee]));
+      const seenEmails = new Set();
+      const validRows = [];
+      let skippedInvalid = 0;
+      let skippedDuplicates = 0;
+      let existingUpdates = 0;
+
+      dataRows.forEach((row) => {
+        const email = getCellValue(row, ['Email', 'Email Address']).toLowerCase();
+        if (row.length > headers.length || email.length > 254 || !emailPattern.test(email)) { skippedInvalid += 1; return; }
+        if (seenEmails.has(email)) { skippedDuplicates += 1; return; }
+        seenEmails.add(email);
+        const existing = existingByEmail.get(email);
+        const entry = { email, __targetPath: existing?.__collectionPath || '', __targetId: existing?.id || email };
+        const optionalFields = [
+          ['firstName', ['First Name', 'FirstName']],
+          ['lastName', ['Last Name', 'LastName']],
+          ['department', ['Department']],
+          ['phone', ['Phone', 'Phone Number']],
+          ['position', ['Position', 'Designation']],
+        ];
+        optionalFields.forEach(([fieldName, aliases]) => {
+          const value = getCellValue(row, aliases);
+          if (value !== '') entry[fieldName] = value;
+        });
+        const fieldLimits = { firstName: 100, lastName: 100, department: 150, phone: 40, position: 150 };
+        const hasOversizedField = Object.entries(fieldLimits).some(([fieldName, limit]) => (entry[fieldName] || '').length > limit);
+        if (hasOversizedField) { skippedInvalid += 1; return; }
+        const rawStatus = getCellValue(row, ['Status', 'Undertaking Status', 'Undertaking Received', 'Compliant']).toLowerCase();
+        if (rawStatus !== '') {
+          if (positiveStatuses.includes(rawStatus)) entry.undertakingReceived = true;
+          else if (negativeStatuses.includes(rawStatus)) entry.undertakingReceived = false;
+          else { skippedInvalid += 1; return; }
+        } else if (!existing) {
+          entry.undertakingReceived = false;
+        }
+        if (!existing && (!entry.firstName || !entry.lastName || !entry.department)) {
+          skippedInvalid += 1;
+          return;
+        }
+        if (existing) existingUpdates += 1;
+        validRows.push(entry);
+      });
+
+      if (!validRows.length) throw new Error('No valid records found. New employees require First Name, Last Name, Department and a valid Email.');
+      const previewRows = validRows.slice(0, 5).map((entry, index) => {
+        const existing = existingByEmail.get(entry.email);
+        const clean = (value) => String(value || '').replace(/\s+/g, ' ').slice(0, 55);
+        const name = [entry.firstName || existing?.firstName, entry.lastName || existing?.lastName].filter(Boolean).join(' ');
+        const department = entry.department || existing?.department || 'Department unchanged';
+        const status = entry.undertakingReceived === undefined
+          ? 'Status unchanged'
+          : (entry.undertakingReceived ? 'Compliant' : 'Pending');
+        return (index + 1) + '. ' + entry.email + ' | ' + clean(name) + ' | ' + clean(department) + ' | ' + status;
+      });
+      const previewText = previewRows.join('\n') + (validRows.length > previewRows.length ? '\n… and ' + (validRows.length - previewRows.length) + ' more record(s).' : '');
+      const proceed = window.confirm(
+        'Review import preview (first ' + previewRows.length + ' record(s)):\n' + previewText +
+        '\n\nImport ' + validRows.length + ' valid staff record(s)? ' + existingUpdates + ' existing record(s) will be updated. Blank cells preserve existing values. ' +
+        skippedInvalid + ' invalid row(s) and ' + skippedDuplicates + ' duplicate email row(s) will be skipped.'
+      );
+      if (!proceed) return;
+
+      const now = new Date().toISOString();
+      const chunkSize = 450;
+      const totalChunks = Math.ceil(validRows.length / chunkSize);
+      for (let chunkIndex = 0; chunkIndex < totalChunks; chunkIndex += 1) {
+        const chunk = validRows.slice(chunkIndex * chunkSize, (chunkIndex + 1) * chunkSize);
+        const batch = writeBatch(db);
+        chunk.forEach((entry) => {
+          const targetPath = entry.__targetPath ? entry.__targetPath.split('|') : activeUndertakingsPath;
+          const targetId = entry.__targetId || entry.email;
+          const payload = { ...entry, updatedAt: now };
+          delete payload.__targetPath;
+          delete payload.__targetId;
+          if (Object.prototype.hasOwnProperty.call(entry, 'undertakingReceived')) {
+            payload.status = entry.undertakingReceived ? 'Accepted' : 'Pending';
+          }
+          batch.set(doc(db, ...targetPath, targetId), payload, { merge: true });
+        });
+        const auditRef = doc(collection(db, ...activeAuditLogsPath));
+        batch.set(auditRef, {
+          action: 'Imported',
+          details: 'Imported batch ' + (chunkIndex + 1) + ' of ' + totalChunks + ' (' + chunk.length + ' staff record(s)).',
+          timestamp: now,
+          user: adminUser?.email || 'System',
+        });
+        await batch.commit();
+        committedCount += chunk.length;
+      }
+      alert('Successfully imported ' + committedCount + ' staff record(s). Skipped ' + skippedInvalid + ' invalid and ' + skippedDuplicates + ' duplicate row(s).');
+    } catch (error) {
+      console.error('CSV import failed:', error);
+      const committed = typeof committedCount === 'number' ? committedCount : 0;
+      if (committed > 0) {
+        alert('Import interrupted: ' + committed + ' record(s) were committed in audited batches. Remaining records were not imported. Correct the problem and re-import the remaining rows.');
+      } else {
+        alert('CSV import failed. No records were committed: ' + error.message);
+      }
+    } finally {
+      setIsImporting(false);
+      resetInput();
+    }
+  };
   const handleForgotPassword = async () => {
     setLoginError('');
     setPasswordResetMessage('');
@@ -482,14 +563,14 @@ const App = () => {
 
   if (!adminUser) {
     return (
-      <div className={`flex items-center justify-center min-h-screen ${bgClass} relative overflow-hidden`}>
+      <div className="portal-login-bg relative overflow-hidden">
         {/* Animated Background */}
         <div className="absolute inset-0 overflow-hidden">
           <div className="absolute top-0 left-1/4 w-96 h-96 bg-blue-600/10 rounded-full blur-3xl animate-pulse" />
           <div className="absolute bottom-0 right-1/4 w-96 h-96 bg-emerald-600/10 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '1s' }} />
         </div>
 
-        <div className={`relative w-full max-w-md p-10 rounded-3xl border ${cardClass} backdrop-blur-xl`}>
+        <div className="portal-login-card relative">
           <div className="text-center mb-8">
             <div className="inline-flex items-center justify-center w-20 h-20 mb-4 rounded-2xl bg-gradient-to-br from-blue-600 to-blue-700 shadow-xl shadow-blue-600/20">
               <img src={aiimsLogo} className="w-12 h-12 object-contain" alt="AIIMS" />
@@ -547,7 +628,7 @@ const App = () => {
           </form>
 
           <div className="mt-6 text-center text-xs opacity-40">
-            <p>© 2025 AIIMS Raipur. All rights reserved.</p>
+            <p>© 2026 AIIMS Raipur. All rights reserved.</p>
           </div>
         </div>
       </div>
@@ -563,13 +644,13 @@ const App = () => {
   }
 
   return (
-    <div className={`flex h-screen w-full ${bgClass} relative`}>
+    <div className={`portal-shell ${darkMode ? "portal-dark dark" : ""}`}>
       {showConfetti && <Confetti recycle={false} numberOfPieces={500} />}
 
       {/* Enhanced Sidebar */}
-      <aside className={`w-72 border-r ${darkMode ? 'border-slate-800 bg-slate-950' : 'border-slate-200 bg-white'} flex flex-col`}>
+      <aside className="portal-sidebar">
         {/* Logo Section */}
-        <div className="p-6 border-b border-slate-800/50">
+        <div className="portal-brand">
           <div className="flex items-center gap-3 mb-4">
             <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-blue-700 flex items-center justify-center shadow-lg shadow-blue-600/20">
               <img src={aiimsLogo} className="w-6 h-6 object-contain" alt="AIIMS Logo" />
@@ -579,7 +660,7 @@ const App = () => {
               <p className="text-xs opacity-40">Compliance System</p>
             </div>
           </div>
-          <div className="flex items-center gap-2 p-3 rounded-lg bg-blue-500/5 border border-blue-500/10">
+          <div className="portal-user flex items-center gap-2 p-3 rounded-lg bg-blue-500/5 border border-blue-500/10">
             <UserCircle className="w-4 h-4 text-blue-600" />
             <div className="flex-1 min-w-0">
               <p className="text-xs font-medium truncate">{adminUser.email}</p>
@@ -589,7 +670,7 @@ const App = () => {
         </div>
 
         {/* Navigation */}
-        <nav className="flex-1 px-4 py-6 space-y-1 overflow-y-auto">
+        <nav className="portal-nav">
           {[
             { id: 'dashboard', icon: LayoutDashboard, label: 'Dashboard', badge: null },
             { id: 'registry', icon: List, label: 'Staff Registry', badge: stats.total },
@@ -599,11 +680,7 @@ const App = () => {
             <button 
               key={item.id} 
               onClick={() => setActiveView(item.id)} 
-              className={`w-full flex items-center justify-between gap-3 px-4 py-3 rounded-xl text-sm font-medium transition-all duration-200 ${
-                activeView === item.id 
-                  ? 'bg-gradient-to-r from-blue-600 to-blue-700 text-white shadow-lg shadow-blue-600/30 scale-[1.02]' 
-                  : `${darkMode ? 'text-slate-400 hover:bg-slate-800/50' : 'text-slate-600 hover:bg-slate-100'} hover:scale-[1.01]`
-              }`}
+              className={`portal-nav-item ${activeView === item.id ? 'active' : ''}`}
             >
               <div className="flex items-center gap-3">
                 <item.icon className="w-4 h-4" /> 
@@ -623,7 +700,7 @@ const App = () => {
         </nav>
 
         {/* Footer Actions */}
-        <div className={`p-4 border-t ${darkMode ? 'border-slate-800' : 'border-slate-200'} space-y-2`}>
+        <div className="portal-sidebar-footer">
           <button 
             onClick={() => setDarkMode(!darkMode)}
             className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all ${
@@ -644,11 +721,11 @@ const App = () => {
       </aside>
 
       {/* Main Content Area */}
-      <main className="flex-1 flex flex-col min-w-0 overflow-hidden">
+      <main className="portal-main flex flex-col min-w-0">
         {/* Enhanced Header */}
-        <header className={`h-20 border-b ${darkMode ? 'border-slate-800 bg-slate-950/50' : 'border-slate-200 bg-white/50'} backdrop-blur-xl flex items-center justify-between px-8`}>
+        <header className="portal-topbar">
           <div>
-            <h2 className="text-2xl font-bold capitalize mb-1">{activeView}</h2>
+            <h2 className="portal-title">{activeView === "registry" ? "Staff Registry" : activeView === "audit" ? "Audit Trail" : activeView === "departments" ? "Departments" : "Dashboard"}</h2>
             <p className="text-xs opacity-40">Last updated: {new Date().toLocaleString()}</p>
           </div>
           <div className="flex items-center gap-3">
@@ -657,30 +734,31 @@ const App = () => {
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept=".xlsx,.xls"
+                  accept=".csv,text/csv"
                   className="hidden"
-                  onChange={handleImportExcel}
+                  onChange={handleImportCsv}
                 />
                 <button
                   onClick={() => fileInputRef.current?.click()}
+                  disabled={isImporting}
                   className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-xl text-sm font-bold hover:bg-blue-700 transition-all hover:scale-[1.02]"
                 >
                   <Upload className="w-4 h-4" />
-                  Import Excel
+                  {isImporting ? 'Importing…' : 'Import CSV'}
                 </button>
                 <button
-                  onClick={exportToExcel}
+                  onClick={exportToCsv}
                   className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white rounded-xl text-sm font-bold hover:bg-emerald-700 transition-all hover:scale-[1.02]"
                 >
                   <Download className="w-4 h-4" />
-                  Export Data
+                  Export CSV
                 </button>
               </>
             )}
           </div>
         </header>
 
-        <div className="flex-1 overflow-y-auto p-8">
+        <div className="portal-content">
           {activeView === 'dashboard' && (
             <div className="space-y-8 max-w-7xl mx-auto">
               {/* Stats Grid */}
@@ -688,29 +766,22 @@ const App = () => {
                 <StatCard 
                   icon={Users} 
                   label="Total Staff" 
-                  value={stats.total} 
-                  trend={12}
-                  darkMode={darkMode}
+                  value={stats.total}
                 />
                 <StatCard 
                   icon={CheckCircle2} 
                   label="Compliant" 
-                  value={stats.compliant} 
-                  trend={8}
-                  darkMode={darkMode}
+                  value={stats.compliant}
                 />
                 <StatCard 
                   icon={Clock} 
                   label="Pending" 
-                  value={stats.pending} 
-                  darkMode={darkMode}
+                  value={stats.pending}
                 />
                 <StatCard 
                   icon={Award} 
                   label="Compliance Rate" 
-                  value={`${stats.percentage}%`} 
-                  trend={5}
-                  darkMode={darkMode}
+                  value={`${stats.percentage}%`}
                 />
               </div>
 
@@ -945,7 +1016,7 @@ const App = () => {
                                 <Edit2 className="w-4 h-4"/>
                               </button>
                               <button 
-                                onClick={() => handleDelete(emp.id, `${emp.firstName} ${emp.lastName}`)}
+                                onClick={() => handleDelete(emp, `${emp.firstName} ${emp.lastName}`)}
                                 className="p-2 text-red-600 hover:bg-red-500/10 rounded-lg transition-all"
                               >
                                 <Trash2 className="w-4 h-4"/>
