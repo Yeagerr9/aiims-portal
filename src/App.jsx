@@ -65,29 +65,13 @@ const StatusBadge = ({ status }) => {
   );
 };
 
-const StatCard = ({ icon, label, value, trend, darkMode }) => {
+const StatCard = ({ icon, label, value }) => {
   const IconComponent = icon;
-  const cardClass = darkMode 
-    ? "bg-gradient-to-br from-slate-900 to-slate-800 border-slate-700" 
-    : "bg-gradient-to-br from-white to-slate-50 border-slate-200 shadow-sm";
-  
   return (
-    <div className={`p-6 rounded-2xl border ${cardClass} group hover:scale-[1.02] transition-all duration-300`}>
-      <div className="flex items-start justify-between mb-4">
-        <div className={`p-3 rounded-xl ${darkMode ? 'bg-blue-500/10' : 'bg-blue-500/5'}`}>
-          <IconComponent className="w-5 h-5 text-blue-600" />
-        </div>
-        {trend && (
-          <div className="flex items-center gap-1 text-xs font-semibold text-emerald-600">
-            <TrendingUp className="w-3 h-3" />
-            {trend}%
-          </div>
-        )}
-      </div>
-      <div className="space-y-1">
-        <p className="text-sm font-medium opacity-60">{label}</p>
-        <p className="text-3xl font-bold tracking-tight">{value}</p>
-      </div>
+    <div className="portal-card portal-stat">
+      <div className="portal-stat-icon"><IconComponent className="w-5 h-5" aria-hidden="true" /></div>
+      <p className="portal-stat-value">{value}</p>
+      <p className="portal-stat-label">{label}</p>
     </div>
   );
 };
