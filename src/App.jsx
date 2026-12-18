@@ -420,7 +420,7 @@ const App = () => {
     };
     const normalizeHeader = (value) => String(value || '').trim().toLowerCase().replace(/[\s_-]+/g, '');
     const positiveStatuses = ['accepted', 'compliant', 'yes', 'true', '1', 'verified'];
-    const negativeStatuses = ['pending', 'notaccepted', 'notreceived', 'no', 'false', '0'];
+    const negativeStatuses = ['pending', 'notified', 'notaccepted', 'notreceived', 'no', 'false', '0'];
 
     let committedCount = 0;
     setIsImporting(true);
@@ -440,6 +440,7 @@ const App = () => {
         return index < 0 ? '' : String(row[index] ?? '').trim();
       };
       const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      const existingByEmail = new Map(employees.map((employee) => [(employee.email || '').toLowerCase(), employee]));
       const seenEmails = new Set();
       const validRows = [];
       let skippedInvalid = 0;
@@ -448,10 +449,10 @@ const App = () => {
 
       dataRows.forEach((row) => {
         const email = getCellValue(row, ['Email', 'Email Address']).toLowerCase();
-        if (!emailPattern.test(email)) { skippedInvalid += 1; return; }
+        if (row.length > headers.length || email.length > 254 || !emailPattern.test(email)) { skippedInvalid += 1; return; }
         if (seenEmails.has(email)) { skippedDuplicates += 1; return; }
         seenEmails.add(email);
-        const existing = employees.find((employee) => (employee.email || '').toLowerCase() === email);
+        const existing = existingByEmail.get(email);
         const entry = { email, __targetPath: existing?.__collectionPath || '', __targetId: existing?.id || email };
         const optionalFields = [
           ['firstName', ['First Name', 'FirstName']],
@@ -464,6 +465,9 @@ const App = () => {
           const value = getCellValue(row, aliases);
           if (value !== '') entry[fieldName] = value;
         });
+        const fieldLimits = { firstName: 100, lastName: 100, department: 150, phone: 40, position: 150 };
+        const hasOversizedField = Object.entries(fieldLimits).some(([fieldName, limit]) => (entry[fieldName] || '').length > limit);
+        if (hasOversizedField) { skippedInvalid += 1; return; }
         const rawStatus = getCellValue(row, ['Status', 'Undertaking Status', 'Undertaking Received', 'Compliant']).toLowerCase();
         if (rawStatus !== '') {
           if (positiveStatuses.includes(rawStatus)) entry.undertakingReceived = true;
@@ -481,8 +485,20 @@ const App = () => {
       });
 
       if (!validRows.length) throw new Error('No valid records found. New employees require First Name, Last Name, Department and a valid Email.');
+      const previewRows = validRows.slice(0, 5).map((entry, index) => {
+        const existing = existingByEmail.get(entry.email);
+        const clean = (value) => String(value || '').replace(/\s+/g, ' ').slice(0, 55);
+        const name = [entry.firstName || existing?.firstName, entry.lastName || existing?.lastName].filter(Boolean).join(' ');
+        const department = entry.department || existing?.department || 'Department unchanged';
+        const status = entry.undertakingReceived === undefined
+          ? 'Status unchanged'
+          : (entry.undertakingReceived ? 'Compliant' : 'Pending');
+        return (index + 1) + '. ' + entry.email + ' | ' + clean(name) + ' | ' + clean(department) + ' | ' + status;
+      });
+      const previewText = previewRows.join('\n') + (validRows.length > previewRows.length ? '\n… and ' + (validRows.length - previewRows.length) + ' more record(s).' : '');
       const proceed = window.confirm(
-        'Import ' + validRows.length + ' valid staff record(s)? ' + existingUpdates + ' existing record(s) will be updated. Blank cells will preserve existing values. ' +
+        'Review import preview (first ' + previewRows.length + ' record(s)):\n' + previewText +
+        '\n\nImport ' + validRows.length + ' valid staff record(s)? ' + existingUpdates + ' existing record(s) will be updated. Blank cells preserve existing values. ' +
         skippedInvalid + ' invalid row(s) and ' + skippedDuplicates + ' duplicate email row(s) will be skipped.'
       );
       if (!proceed) return;
