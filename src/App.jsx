@@ -376,89 +376,131 @@ const App = () => {
     XLSX.writeFile(wb, `AIIMS_Staff_Records_${new Date().toISOString().split('T')[0]}.xlsx`);
   };
 
-  const handleImportExcel = async (event) => {
+  const handleImportCsv = async (event) => {
     const file = event.target.files?.[0];
     if (!file) return;
 
-    const getCellValue = (row, labels) => {
-      for (const label of labels) {
-        if (row[label] !== undefined && row[label] !== null && String(row[label]).trim() !== '') {
-          return String(row[label]).trim();
+    const maxFileBytes = 5 * 1024 * 1024;
+    if (file.size > maxFileBytes) {
+      alert('The CSV file is larger than the 5 MB import limit.');
+      event.target.value = '';
+      return;
+    }
+
+    const parseCsv = (input) => {
+      const source = input.replace(/^\uFEFF/, '');
+      const records = [];
+      let record = [];
+      let field = '';
+      let quoted = false;
+
+      for (let i = 0; i < source.length; i += 1) {
+        const character = source[i];
+        if (quoted) {
+          if (character === '"' && source[i + 1] === '"') {
+            field += '"';
+            i += 1;
+          } else if (character === '"') {
+            quoted = false;
+          } else {
+            field += character;
+          }
+        } else if (character === '"') {
+          quoted = true;
+        } else if (character === ',') {
+          record.push(field);
+          field = '';
+        } else if (character === '\n' || character === '\r') {
+          if (character === '\r' && source[i + 1] === '\n') i += 1;
+          record.push(field);
+          records.push(record);
+          record = [];
+          field = '';
+        } else {
+          field += character;
         }
       }
-      return '';
+
+      if (quoted) throw new Error('The CSV contains an unmatched quotation mark.');
+      if (field.length || record.length) {
+        record.push(field);
+        records.push(record);
+      }
+      return records.filter((line) => line.some((cell) => String(cell).trim() !== ''));
     };
 
-    try {
-      const buffer = await file.arrayBuffer();
-      const workbook = XLSX.read(buffer, { type: 'array' });
-      const sheet = workbook.Sheets[workbook.SheetNames[0]];
-      const rows = XLSX.utils.sheet_to_json(sheet, { defval: '' });
+    const normalizeHeader = (value) => String(value || '').trim().toLowerCase().replace(/[\s_-]+/g, '');
+    const positiveStatuses = ['accepted', 'compliant', 'yes', 'true', '1', 'verified'];
 
-      if (!rows.length) {
-        alert('The selected Excel sheet is empty.');
+    try {
+      const records = parseCsv(await file.text());
+      if (records.length < 2) {
+        alert('The selected CSV must contain a header row and at least one staff record.');
         return;
       }
 
-      const normalized = rows
-        .map((row) => {
-          const firstName = getCellValue(row, ['First Name', 'FirstName', 'firstName']);
-          const lastName = getCellValue(row, ['Last Name', 'LastName', 'lastName']);
-          const email = getCellValue(row, ['Email', 'email', 'Email Address']);
-          const department = getCellValue(row, ['Department', 'department']);
-          const phone = getCellValue(row, ['Phone', 'Phone Number', 'phone']);
-          const position = getCellValue(row, ['Position', 'position', 'Designation']);
-          const status = getCellValue(row, ['Status', 'status', 'Undertaking Status']).toLowerCase();
-          const undertakingRaw = getCellValue(row, ['undertakingReceived', 'Undertaking Received', 'Compliant']);
-          const undertakingReceived = undertakingRaw
-            ? ['accepted', 'compliant', 'yes', 'true', '1', 'verified'].includes(undertakingRaw.toLowerCase())
-            : ['accepted', 'compliant', 'yes', 'true', '1', 'verified'].includes(status);
+      const headers = records[0].map(normalizeHeader);
+      const dataRows = records.slice(1);
+      const getCellValue = (row, aliases) => {
+        const index = headers.findIndex((header) => aliases.some((alias) => normalizeHeader(alias) === header));
+        return index < 0 ? '' : String(row[index] ?? '').trim();
+      };
 
-          return {
-            firstName,
-            lastName,
-            email: email.toLowerCase(),
-            department,
-            phone,
-            position,
-            undertakingReceived,
-          };
-        })
-        .filter((row) => row.email);
+      const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      const normalized = dataRows.map((row) => {
+        const email = getCellValue(row, ['Email', 'Email Address']).toLowerCase();
+        const status = getCellValue(row, ['Status', 'Undertaking Status']).toLowerCase();
+        const undertakingRaw = getCellValue(row, ['undertakingReceived', 'Undertaking Received', 'Compliant']).toLowerCase();
+        const undertakingReceived = undertakingRaw
+          ? positiveStatuses.includes(undertakingRaw)
+          : positiveStatuses.includes(status);
+
+        return {
+          firstName: getCellValue(row, ['First Name', 'FirstName']),
+          lastName: getCellValue(row, ['Last Name', 'LastName']),
+          email,
+          department: getCellValue(row, ['Department']),
+          phone: getCellValue(row, ['Phone', 'Phone Number']),
+          position: getCellValue(row, ['Position', 'Designation']),
+          undertakingReceived,
+        };
+      }).filter((row) => emailPattern.test(row.email));
 
       if (!normalized.length) {
-        alert('No valid rows found. Make sure the Excel file has an Email column.');
+        alert('No valid records were found. Check that the CSV has an Email column containing valid email addresses.');
         return;
       }
 
-      const batch = writeBatch(db);
       const now = new Date().toISOString();
-
-      normalized.forEach((entry) => {
-        batch.set(
-          doc(db, ...activeUndertakingsPath, entry.email),
-          {
-            ...entry,
-            status: entry.undertakingReceived ? 'Accepted' : 'Pending',
-            updatedAt: now,
-          },
-          { merge: true }
-        );
-      });
-
-      await batch.commit();
+      // Firestore batched writes are limited; commit in safe chunks.
+      for (let startIndex = 0; startIndex < normalized.length; startIndex += 450) {
+        const batch = writeBatch(db);
+        normalized.slice(startIndex, startIndex + 450).forEach((entry) => {
+          batch.set(
+            doc(db, ...activeUndertakingsPath, entry.email),
+            {
+              ...entry,
+              status: entry.undertakingReceived ? 'Accepted' : 'Pending',
+              updatedAt: now,
+            },
+            { merge: true }
+          );
+        });
+        await batch.commit();
+      }
 
       await addDoc(collection(db, ...activeAuditLogsPath), {
         action: 'Imported',
-        details: `Imported ${normalized.length} staff record(s) from Excel`,
+        details: `Imported ${normalized.length} staff record(s) from CSV`,
         timestamp: now,
         user: adminUser?.email || 'System',
       });
 
-      alert(`Successfully imported ${normalized.length} staff record(s).`);
+      const skipped = dataRows.length - normalized.length;
+      alert(`Imported ${normalized.length} staff record(s).${skipped ? ` Skipped ${skipped} row(s) with missing or invalid email addresses.` : ''}`);
     } catch (error) {
-      console.error('Excel import failed:', error);
-      alert(`Excel import failed: ${error.message}`);
+      console.error('CSV import failed:', error);
+      alert(`CSV import failed: ${error.message}`);
     } finally {
       event.target.value = '';
     }
@@ -658,16 +700,16 @@ const App = () => {
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept=".xlsx,.xls"
+                  accept=".csv,text/csv"
                   className="hidden"
-                  onChange={handleImportExcel}
+                  onChange={handleImportCsv}
                 />
                 <button
                   onClick={() => fileInputRef.current?.click()}
                   className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-xl text-sm font-bold hover:bg-blue-700 transition-all hover:scale-[1.02]"
                 >
                   <Upload className="w-4 h-4" />
-                  Import Excel
+                  Import CSV
                 </button>
                 <button
                   onClick={exportToExcel}
