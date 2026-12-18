@@ -10,7 +10,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "firebase": "^12.8.0",
+    "firebase": "^13.5.1",
     "lucide-react": "^0.562.0",
     "react": "^19.2.0",
     "react-confetti": "^6.4.0",
