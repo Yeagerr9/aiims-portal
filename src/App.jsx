@@ -1,16 +1,15 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import './index.css';
 import Confetti from 'react-confetti'; 
-import * as XLSX from 'xlsx'; 
 import aiimsLogo from './assets/logo.png';
 
 import { initializeApp } from 'firebase/app';
 import { 
-  getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, sendPasswordResetEmail
+  getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, sendPasswordResetEmail, getIdTokenResult
 } from 'firebase/auth';
 import { 
-  getFirestore, collection, doc, setDoc, deleteDoc, 
-  onSnapshot, query, addDoc, orderBy, writeBatch, collectionGroup
+  getFirestore, collection, doc, setDoc, 
+  onSnapshot, query, orderBy, writeBatch
 } from 'firebase/firestore';
 import { 
   LayoutDashboard, List, Building2, History, Search, Plus, 
@@ -45,8 +44,6 @@ const AUDIT_LOGS_PATHS = [
   ['organization_data', ORG_ID, 'audit_logs'],
   ['audit_logs'],
 ];
-const UNDERTAKINGS_GROUP = 'undertakings';
-const AUDIT_LOGS_GROUP = 'audit_logs';
 
 // --- Enhanced Shared UI Components ---
 const StatusBadge = ({ status }) => {
@@ -94,6 +91,7 @@ const App = () => {
   const [activeUndertakingsPath, setActiveUndertakingsPath] = useState(UNDERTAKINGS_PATHS[0]);
   const [activeAuditLogsPath, setActiveAuditLogsPath] = useState(AUDIT_LOGS_PATHS[0]);
   const [showConfetti, setShowConfetti] = useState(false);
+  const [isImporting, setIsImporting] = useState(false);
   const fileInputRef = useRef(null);
   const [formData, setFormData] = useState({ 
     firstName: '', 
@@ -112,11 +110,30 @@ const App = () => {
     : "bg-white border-slate-200 shadow-sm";
 
   useEffect(() => {
-    const unsubAuth = onAuthStateChanged(auth, (user) => {
-      setAdminUser(user && !user.isAnonymous ? user : null);
-    });
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (!user || user.isAnonymous) {
+        setAdminUser(null);
+        return;
+      }
 
-    return () => unsubAuth();
+      try {
+        const token = await getIdTokenResult(user, true);
+        if (token.claims.admin !== true || token.claims.organization_id !== ORG_ID) {
+          setLoginError('This account is not authorised for the AIIMS Raipur Compliance Portal. Contact the portal administrator.');
+          await signOut(auth);
+          setAdminUser(null);
+          return;
+        }
+        setLoginError('');
+        setAdminUser(user);
+      } catch (error) {
+        console.error('Unable to verify administrator permissions:', error);
+        setLoginError('Unable to verify administrator permissions. Please sign in again or contact the portal administrator.');
+        await signOut(auth);
+        setAdminUser(null);
+      }
+    });
+    return () => unsubscribe();
   }, []);
 
   useEffect(() => {
@@ -130,46 +147,44 @@ const App = () => {
     setIsLoadingData(true);
     const employeeSnapshots = {};
     const auditSnapshots = {};
-    let hasResolvedInitialLoad = false;
+    const resolvedEmployeePaths = new Set();
+    const resolvedAuditPaths = new Set();
 
     const normalizeEmployee = (item) => {
       const status = String(item.status || '').toLowerCase();
       const statusImpliesUndertaking = ['accepted', 'compliant', 'done', 'verified', 'yes', 'true', '1'].includes(status);
-      return {
-        ...item,
-        undertakingReceived: item.undertakingReceived ?? statusImpliesUndertaking,
-      };
+      return { ...item, undertakingReceived: item.undertakingReceived ?? statusImpliesUndertaking };
     };
 
-    const flattenAndMerge = (snapshotMap, type) => {
+    const flattenAndMerge = (snapshotMap) => {
       const merged = new Map();
-
-      Object.entries(snapshotMap).forEach(([pathKey, docs]) => {
+      Object.values(snapshotMap).forEach((docs) => {
         docs.forEach((item) => {
-          const dedupeKey = item.email || item.id;
-          if (!merged.has(dedupeKey)) {
-            merged.set(dedupeKey, { ...item, sourcePath: pathKey });
-          }
+          const key = (item.email || item.id || '').toLowerCase();
+          if (!key) return;
+          const current = merged.get(key);
+          const currentDate = new Date(current?.updatedAt || 0).getTime();
+          const itemDate = new Date(item.updatedAt || 0).getTime();
+          if (!current || itemDate >= currentDate) merged.set(key, item);
         });
       });
-
-      const pathWithMostRecords = Object.entries(snapshotMap)
-        .sort((a, b) => b[1].length - a[1].length)?.[0]?.[0];
-
-      if (pathWithMostRecords) {
-        const parsedPath = pathWithMostRecords.split('|');
-        const isWritableCollectionPath = parsedPath.length % 2 === 1 && parsedPath[0] !== 'group';
-
-        if (isWritableCollectionPath) {
-          if (type === 'employees') {
-            setActiveUndertakingsPath(parsedPath);
-          } else {
-            setActiveAuditLogsPath(parsedPath);
-          }
-        }
-      }
-
       return Array.from(merged.values());
+    };
+
+    const chooseWritablePath = (snapshotMap, candidatePaths, fallback) => {
+      const available = candidatePaths
+        .map((parts) => ({ key: parts.join('|'), count: snapshotMap[parts.join('|')]?.length ?? -1 }))
+        .filter((entry) => entry.count >= 0)
+        .sort((a, b) => b.count - a.count);
+      return available.length ? available[0].key.split('|') : fallback;
+    };
+
+    const finishLoadingIfReady = () => {
+      if (resolvedEmployeePaths.size === UNDERTAKINGS_PATHS.length && resolvedAuditPaths.size === AUDIT_LOGS_PATHS.length) {
+        setActiveUndertakingsPath(chooseWritablePath(employeeSnapshots, UNDERTAKINGS_PATHS, UNDERTAKINGS_PATHS[0]));
+        setActiveAuditLogsPath(chooseWritablePath(auditSnapshots, AUDIT_LOGS_PATHS, AUDIT_LOGS_PATHS[0]));
+        setIsLoadingData(false);
+      }
     };
 
     const employeeUnsubs = UNDERTAKINGS_PATHS.map((pathParts) => {
@@ -177,19 +192,19 @@ const App = () => {
       return onSnapshot(
         query(collection(db, ...pathParts)),
         (snap) => {
-          employeeSnapshots[pathKey] = snap.docs.map((d) => normalizeEmployee({ id: d.id, ...d.data(), __collectionPath: pathKey }));
-          setEmployees(flattenAndMerge(employeeSnapshots, 'employees'));
-          if (!hasResolvedInitialLoad) {
-            hasResolvedInitialLoad = true;
-            setIsLoadingData(false);
-          }
+          employeeSnapshots[pathKey] = snap.docs.map((item) => normalizeEmployee({
+            id: item.id,
+            ...item.data(),
+            __collectionPath: pathKey,
+          }));
+          resolvedEmployeePaths.add(pathKey);
+          setEmployees(flattenAndMerge(employeeSnapshots));
+          finishLoadingIfReady();
         },
         (error) => {
-          console.error(`Unable to read employees from ${pathParts.join('/')}:`, error);
-          if (!hasResolvedInitialLoad) {
-            hasResolvedInitialLoad = true;
-            setIsLoadingData(false);
-          }
+          console.error('Unable to read staff records from ' + pathParts.join('/') + ':', error);
+          resolvedEmployeePaths.add(pathKey);
+          finishLoadingIfReady();
         }
       );
     });
@@ -199,60 +214,29 @@ const App = () => {
       return onSnapshot(
         query(collection(db, ...pathParts), orderBy('timestamp', 'desc')),
         (snap) => {
-          auditSnapshots[pathKey] = snap.docs.map((d) => ({ id: d.id, ...d.data(), __collectionPath: pathKey }));
-          const mergedLogs = flattenAndMerge(auditSnapshots, 'audit').sort(
+          auditSnapshots[pathKey] = snap.docs.map((item) => ({
+            id: item.id,
+            ...item.data(),
+            __collectionPath: pathKey,
+          }));
+          resolvedAuditPaths.add(pathKey);
+          const mergedLogs = flattenAndMerge(auditSnapshots).sort(
             (a, b) => new Date(b.timestamp || 0) - new Date(a.timestamp || 0)
           );
           setAuditLogs(mergedLogs);
+          finishLoadingIfReady();
         },
         (error) => {
-          console.error(`Unable to read audit logs from ${pathParts.join('/')}:`, error);
+          console.error('Unable to read audit logs from ' + pathParts.join('/') + ':', error);
+          resolvedAuditPaths.add(pathKey);
+          finishLoadingIfReady();
         }
       );
     });
 
-    const groupEmployeeUnsub = onSnapshot(
-      query(collectionGroup(db, UNDERTAKINGS_GROUP)),
-      (snap) => {
-        const key = `group|${UNDERTAKINGS_GROUP}`;
-        employeeSnapshots[key] = snap.docs
-          .filter((d) => d.ref.path.includes(`/${ORG_ID}/`))
-          .map((d) => normalizeEmployee({ id: d.id, ...d.data(), __collectionPath: d.ref.parent.path.split('/').join('|') }));
-
-        setEmployees(flattenAndMerge(employeeSnapshots, 'employees'));
-        if (!hasResolvedInitialLoad) {
-          hasResolvedInitialLoad = true;
-          setIsLoadingData(false);
-        }
-      },
-      (error) => {
-        console.error('Unable to read undertakings via collectionGroup:', error);
-      }
-    );
-
-    const groupAuditUnsub = onSnapshot(
-      query(collectionGroup(db, AUDIT_LOGS_GROUP), orderBy('timestamp', 'desc')),
-      (snap) => {
-        const key = `group|${AUDIT_LOGS_GROUP}`;
-        auditSnapshots[key] = snap.docs
-          .filter((d) => d.ref.path.includes(`/${ORG_ID}/`))
-          .map((d) => ({ id: d.id, ...d.data(), __collectionPath: d.ref.parent.path.split('/').join('|') }));
-
-        const mergedLogs = flattenAndMerge(auditSnapshots, 'audit').sort(
-          (a, b) => new Date(b.timestamp || 0) - new Date(a.timestamp || 0)
-        );
-        setAuditLogs(mergedLogs);
-      },
-      (error) => {
-        console.error('Unable to read audit logs via collectionGroup:', error);
-      }
-    );
-
     return () => {
       employeeUnsubs.forEach((unsubscribe) => unsubscribe());
       auditUnsubs.forEach((unsubscribe) => unsubscribe());
-      groupEmployeeUnsub();
-      groupAuditUnsub();
     };
   }, [adminUser]);
 
@@ -296,216 +280,246 @@ const App = () => {
     const normalizedEmail = String(formData.email || '').trim().toLowerCase();
     if (!normalizedEmail) return;
 
-    const existing = employees.find((emp) => (emp.email || '').toLowerCase() === normalizedEmail);
-    const isNew = !existing;
-    const targetPath = formData.__collectionPath
-      ? formData.__collectionPath.split('|')
-      : activeUndertakingsPath;
+    const isNew = !employees.some((employee) => (employee.email || '').toLowerCase() === normalizedEmail);
+    const targetPath = formData.__collectionPath ? formData.__collectionPath.split('|') : activeUndertakingsPath;
     const targetId = formData.id || normalizedEmail;
     const recordData = Object.fromEntries(Object.entries(formData).filter(([key]) => !['id', 'sourcePath', '__collectionPath'].includes(key)));
     const now = new Date().toISOString();
 
     try {
-      await setDoc(
-        doc(db, ...targetPath, targetId),
-        {
-          ...recordData,
-          email: normalizedEmail,
-          status: formData.undertakingReceived ? 'Accepted' : 'Pending',
-          updatedAt: now,
-        },
-        { merge: true }
-      );
-
-      await addDoc(collection(db, ...activeAuditLogsPath), {
+      const batch = writeBatch(db);
+      const employeeRef = doc(db, ...targetPath, targetId);
+      const auditRef = doc(collection(db, ...activeAuditLogsPath));
+      batch.set(employeeRef, {
+        ...recordData,
+        email: normalizedEmail,
+        status: formData.undertakingReceived ? 'Accepted' : 'Pending',
+        updatedAt: now,
+      }, { merge: true });
+      batch.set(auditRef, {
         action: isNew ? 'Created' : 'Updated',
-        details: `${isNew ? 'Added' : 'Updated'} record for ${formData.firstName} ${formData.lastName}`,
+        details: (isNew ? 'Added' : 'Updated') + ' record for ' + formData.firstName + ' ' + formData.lastName,
         timestamp: now,
         user: adminUser.email,
       });
+      await batch.commit();
 
       setIsAddModalOpen(false);
       setFormData({ firstName: '', lastName: '', email: '', department: '', phone: '', position: '', undertakingReceived: false });
-
       if (formData.undertakingReceived && isNew) {
         setShowConfetti(true);
         setTimeout(() => setShowConfetti(false), 3000);
       }
     } catch (error) {
-      console.error('Unable to save staff record:', error);
-      alert(`Unable to save the staff record: ${error.message}`);
+      console.error('Unable to save staff record and audit event:', error);
+      alert('Unable to save the staff record. No change was committed: ' + error.message);
     }
   };
 
   const handleDelete = async (employee, empName) => {
-    if (!window.confirm(`Are you sure you want to delete ${empName}?`)) return;
-
-    const targetPath = employee.__collectionPath
-      ? employee.__collectionPath.split('|')
-      : activeUndertakingsPath;
+    if (!window.confirm('Are you sure you want to delete ' + empName + '?')) return;
+    const targetPath = employee.__collectionPath ? employee.__collectionPath.split('|') : activeUndertakingsPath;
 
     try {
-      await deleteDoc(doc(db, ...targetPath, employee.id));
-      await addDoc(collection(db, ...activeAuditLogsPath), {
+      const batch = writeBatch(db);
+      const employeeRef = doc(db, ...targetPath, employee.id);
+      const auditRef = doc(collection(db, ...activeAuditLogsPath));
+      batch.delete(employeeRef);
+      batch.set(auditRef, {
         action: 'Deleted',
-        details: `Removed record for ${empName}`,
+        details: 'Removed record for ' + empName,
         timestamp: new Date().toISOString(),
         user: adminUser.email,
       });
+      await batch.commit();
     } catch (error) {
-      console.error('Unable to delete staff record:', error);
-      alert(`Unable to delete the staff record: ${error.message}`);
+      console.error('Unable to delete staff record and audit event:', error);
+      alert('Unable to delete the staff record. No change was committed: ' + error.message);
     }
   };
-
-  const exportToExcel = () => {
-    const exportData = employees.map(emp => ({
-      'First Name': emp.firstName,
-      'Last Name': emp.lastName,
-      'Email': emp.email,
-      'Department': emp.department,
-      'Phone': emp.phone || 'N/A',
-      'Position': emp.position || 'N/A',
-      'Status': emp.undertakingReceived ? 'Compliant' : 'Pending',
-      'Updated': emp.updatedAt ? new Date(emp.updatedAt).toLocaleDateString() : 'N/A'
-    }));
-
-    const ws = XLSX.utils.json_to_sheet(exportData);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Staff Records');
-    XLSX.writeFile(wb, `AIIMS_Staff_Records_${new Date().toISOString().split('T')[0]}.xlsx`);
+  const exportToCsv = () => {
+    const columns = [
+      ['First Name', (employee) => employee.firstName],
+      ['Last Name', (employee) => employee.lastName],
+      ['Email', (employee) => employee.email],
+      ['Department', (employee) => employee.department],
+      ['Phone', (employee) => employee.phone || ''],
+      ['Position', (employee) => employee.position || ''],
+      ['Status', (employee) => employee.undertakingReceived ? 'Compliant' : 'Pending'],
+      ['Updated', (employee) => employee.updatedAt ? new Date(employee.updatedAt).toLocaleDateString() : ''],
+    ];
+    const escapeCell = (value) => {
+      let text = String(value ?? '');
+      if (/^\s*[=+@-]/.test(text)) text = "'" + text;
+      return '"' + text.replace(/"/g, '""') + '"';
+    };
+    const rows = [
+      columns.map(([heading]) => escapeCell(heading)).join(','),
+      ...employees.map((employee) => columns.map(([, value]) => escapeCell(value(employee))).join(',')),
+    ];
+    const blob = new Blob(['\uFEFF' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = 'AIIMS_Staff_Records_' + new Date().toISOString().split('T')[0] + '.csv';
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(url);
   };
-
   const handleImportCsv = async (event) => {
     const file = event.target.files?.[0];
     if (!file) return;
-
+    const resetInput = () => { event.target.value = ''; };
     const maxFileBytes = 5 * 1024 * 1024;
     if (file.size > maxFileBytes) {
       alert('The CSV file is larger than the 5 MB import limit.');
-      event.target.value = '';
+      resetInput();
       return;
     }
 
     const parseCsv = (input) => {
       const source = input.replace(/^\uFEFF/, '');
       const records = [];
-      let record = [];
+      let row = [];
       let field = '';
       let quoted = false;
-
+      let quoteClosed = false;
       for (let i = 0; i < source.length; i += 1) {
         const character = source[i];
         if (quoted) {
-          if (character === '"' && source[i + 1] === '"') {
-            field += '"';
-            i += 1;
-          } else if (character === '"') {
-            quoted = false;
-          } else {
-            field += character;
-          }
+          if (character === '"' && source[i + 1] === '"') { field += '"'; i += 1; }
+          else if (character === '"') { quoted = false; quoteClosed = true; }
+          else field += character;
+        } else if (quoteClosed && character !== ',' && character !== '\n' && character !== '\r' && character.trim() !== '') {
+          throw new Error('Unexpected character after a quoted CSV field.');
         } else if (character === '"') {
+          if (field.length || quoteClosed) throw new Error('Unexpected quotation mark in CSV field.');
           quoted = true;
         } else if (character === ',') {
-          record.push(field);
-          field = '';
+          row.push(field); field = ''; quoteClosed = false;
         } else if (character === '\n' || character === '\r') {
           if (character === '\r' && source[i + 1] === '\n') i += 1;
-          record.push(field);
-          records.push(record);
-          record = [];
-          field = '';
-        } else {
+          row.push(field);
+          if (row.some((cell) => String(cell).trim() !== '')) records.push(row);
+          row = []; field = ''; quoteClosed = false;
+        } else if (!quoteClosed) {
           field += character;
         }
       }
-
       if (quoted) throw new Error('The CSV contains an unmatched quotation mark.');
-      if (field.length || record.length) {
-        record.push(field);
-        records.push(record);
+      if (field.length || row.length) {
+        row.push(field);
+        if (row.some((cell) => String(cell).trim() !== '')) records.push(row);
       }
-      return records.filter((line) => line.some((cell) => String(cell).trim() !== ''));
+      return records;
     };
-
     const normalizeHeader = (value) => String(value || '').trim().toLowerCase().replace(/[\s_-]+/g, '');
     const positiveStatuses = ['accepted', 'compliant', 'yes', 'true', '1', 'verified'];
+    const negativeStatuses = ['pending', 'notaccepted', 'notreceived', 'no', 'false', '0'];
 
+    let committedCount = 0;
+    setIsImporting(true);
     try {
       const records = parseCsv(await file.text());
-      if (records.length < 2) {
-        alert('The selected CSV must contain a header row and at least one staff record.');
-        return;
-      }
-
+      if (records.length < 2) throw new Error('The CSV must contain a header row and at least one staff record.');
+      if (records.length > 10001) throw new Error('The CSV exceeds the 10,000-row import limit. Split it into smaller files.');
       const headers = records[0].map(normalizeHeader);
+      if (headers.some((header) => !header)) throw new Error('The CSV contains an empty column heading.');
+      if (new Set(headers).size !== headers.length) throw new Error('The CSV contains duplicate column headings.');
+      if (!headers.includes('email') && !headers.includes('emailaddress')) throw new Error('A valid Email column is required.');
+
       const dataRows = records.slice(1);
       const getCellValue = (row, aliases) => {
-        const index = headers.findIndex((header) => aliases.some((alias) => normalizeHeader(alias) === header));
+        const normalizedAliases = aliases.map(normalizeHeader);
+        const index = headers.findIndex((header) => normalizedAliases.includes(header));
         return index < 0 ? '' : String(row[index] ?? '').trim();
       };
-
       const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-      const normalized = dataRows.map((row) => {
+      const seenEmails = new Set();
+      const validRows = [];
+      let skippedInvalid = 0;
+      let skippedDuplicates = 0;
+      let existingUpdates = 0;
+
+      dataRows.forEach((row) => {
         const email = getCellValue(row, ['Email', 'Email Address']).toLowerCase();
-        const status = getCellValue(row, ['Status', 'Undertaking Status']).toLowerCase();
-        const undertakingRaw = getCellValue(row, ['undertakingReceived', 'Undertaking Received', 'Compliant']).toLowerCase();
-        const undertakingReceived = undertakingRaw
-          ? positiveStatuses.includes(undertakingRaw)
-          : positiveStatuses.includes(status);
-
-        return {
-          firstName: getCellValue(row, ['First Name', 'FirstName']),
-          lastName: getCellValue(row, ['Last Name', 'LastName']),
-          email,
-          department: getCellValue(row, ['Department']),
-          phone: getCellValue(row, ['Phone', 'Phone Number']),
-          position: getCellValue(row, ['Position', 'Designation']),
-          undertakingReceived,
-        };
-      }).filter((row) => emailPattern.test(row.email));
-
-      if (!normalized.length) {
-        alert('No valid records were found. Check that the CSV has an Email column containing valid email addresses.');
-        return;
-      }
-
-      const now = new Date().toISOString();
-      // Firestore batched writes are limited; commit in safe chunks.
-      for (let startIndex = 0; startIndex < normalized.length; startIndex += 450) {
-        const batch = writeBatch(db);
-        normalized.slice(startIndex, startIndex + 450).forEach((entry) => {
-          batch.set(
-            doc(db, ...activeUndertakingsPath, entry.email),
-            {
-              ...entry,
-              status: entry.undertakingReceived ? 'Accepted' : 'Pending',
-              updatedAt: now,
-            },
-            { merge: true }
-          );
+        if (!emailPattern.test(email)) { skippedInvalid += 1; return; }
+        if (seenEmails.has(email)) { skippedDuplicates += 1; return; }
+        seenEmails.add(email);
+        const existing = employees.find((employee) => (employee.email || '').toLowerCase() === email);
+        const entry = { email };
+        const optionalFields = [
+          ['firstName', ['First Name', 'FirstName']],
+          ['lastName', ['Last Name', 'LastName']],
+          ['department', ['Department']],
+          ['phone', ['Phone', 'Phone Number']],
+          ['position', ['Position', 'Designation']],
+        ];
+        optionalFields.forEach(([fieldName, aliases]) => {
+          const value = getCellValue(row, aliases);
+          if (value !== '') entry[fieldName] = value;
         });
-        await batch.commit();
-      }
-
-      await addDoc(collection(db, ...activeAuditLogsPath), {
-        action: 'Imported',
-        details: `Imported ${normalized.length} staff record(s) from CSV`,
-        timestamp: now,
-        user: adminUser?.email || 'System',
+        const rawStatus = getCellValue(row, ['Status', 'Undertaking Status', 'Undertaking Received', 'Compliant']).toLowerCase();
+        if (rawStatus !== '') {
+          if (positiveStatuses.includes(rawStatus)) entry.undertakingReceived = true;
+          else if (negativeStatuses.includes(rawStatus)) entry.undertakingReceived = false;
+          else { skippedInvalid += 1; return; }
+        } else if (!existing) {
+          entry.undertakingReceived = false;
+        }
+        if (!existing && (!entry.firstName || !entry.lastName || !entry.department)) {
+          skippedInvalid += 1;
+          return;
+        }
+        if (existing) existingUpdates += 1;
+        validRows.push(entry);
       });
 
-      const skipped = dataRows.length - normalized.length;
-      alert(`Imported ${normalized.length} staff record(s).${skipped ? ` Skipped ${skipped} row(s) with missing or invalid email addresses.` : ''}`);
+      if (!validRows.length) throw new Error('No valid records found. New employees require First Name, Last Name, Department and a valid Email.');
+      const proceed = window.confirm(
+        'Import ' + validRows.length + ' valid staff record(s)? ' + existingUpdates + ' existing record(s) will be updated. Blank cells will preserve existing values. ' +
+        skippedInvalid + ' invalid row(s) and ' + skippedDuplicates + ' duplicate email row(s) will be skipped.'
+      );
+      if (!proceed) return;
+
+      const now = new Date().toISOString();
+      const chunkSize = 450;
+      const totalChunks = Math.ceil(validRows.length / chunkSize);
+      for (let chunkIndex = 0; chunkIndex < totalChunks; chunkIndex += 1) {
+        const chunk = validRows.slice(chunkIndex * chunkSize, (chunkIndex + 1) * chunkSize);
+        const batch = writeBatch(db);
+        chunk.forEach((entry) => {
+          const payload = { ...entry, updatedAt: now };
+          if (Object.prototype.hasOwnProperty.call(entry, 'undertakingReceived')) {
+            payload.status = entry.undertakingReceived ? 'Accepted' : 'Pending';
+          }
+          batch.set(doc(db, ...activeUndertakingsPath, entry.email), payload, { merge: true });
+        });
+        const auditRef = doc(collection(db, ...activeAuditLogsPath));
+        batch.set(auditRef, {
+          action: 'Imported',
+          details: 'Imported batch ' + (chunkIndex + 1) + ' of ' + totalChunks + ' (' + chunk.length + ' staff record(s)).',
+          timestamp: now,
+          user: adminUser?.email || 'System',
+        });
+        await batch.commit();
+        committedCount += chunk.length;
+      }
+      alert('Successfully imported ' + committedCount + ' staff record(s). Skipped ' + skippedInvalid + ' invalid and ' + skippedDuplicates + ' duplicate row(s).');
     } catch (error) {
       console.error('CSV import failed:', error);
-      alert(`CSV import failed: ${error.message}`);
+      const committed = typeof committedCount === 'number' ? committedCount : 0;
+      if (committed > 0) {
+        alert('Import interrupted: ' + committed + ' record(s) were committed in audited batches. Remaining records were not imported. Correct the problem and re-import the remaining rows.');
+      } else {
+        alert('CSV import failed. No records were committed: ' + error.message);
+      }
     } finally {
-      event.target.value = '';
+      setIsImporting(false);
+      resetInput();
     }
   };
-
   const handleForgotPassword = async () => {
     setLoginError('');
     setPasswordResetMessage('');
@@ -606,7 +620,7 @@ const App = () => {
   }
 
   return (
-    <div className={`portal-shell ${darkMode ? "portal-dark" : ""}`}>
+    <div className={`portal-shell ${darkMode ? "portal-dark dark" : ""}`}>
       {showConfetti && <Confetti recycle={false} numberOfPieces={500} />}
 
       {/* Enhanced Sidebar */}
@@ -702,17 +716,18 @@ const App = () => {
                 />
                 <button
                   onClick={() => fileInputRef.current?.click()}
+                  disabled={isImporting}
                   className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-xl text-sm font-bold hover:bg-blue-700 transition-all hover:scale-[1.02]"
                 >
                   <Upload className="w-4 h-4" />
-                  Import CSV
+                  {isImporting ? 'Importing…' : 'Import CSV'}
                 </button>
                 <button
-                  onClick={exportToExcel}
+                  onClick={exportToCsv}
                   className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white rounded-xl text-sm font-bold hover:bg-emerald-700 transition-all hover:scale-[1.02]"
                 >
                   <Download className="w-4 h-4" />
-                  Export Data
+                  Export CSV
                 </button>
               </>
             )}
