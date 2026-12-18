@@ -9,7 +9,7 @@ on:
       - main
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   validate:
@@ -17,6 +17,8 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
@@ -56,6 +58,20 @@ jobs:
         run: npm run lint
       - name: Build production bundle
         run: npm run build
+      - name: Commit refreshed dependency lockfile to this pull request branch
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/portal-modernization'
+        env:
+          BRANCH_NAME: ${{ github.head_ref }}
+        run: |
+          if git diff --quiet -- package-lock.json; then
+            echo "package-lock.json already matches the resolved, audited dependency graph."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          git commit -m "chore: commit audited dependency lockfile"
+          git push origin "HEAD:refs/heads/$BRANCH_NAME"
       - name: Upload reviewed dependency lockfile and audit report
         if: always()
         uses: actions/upload-artifact@v4
