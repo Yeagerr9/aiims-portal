@@ -302,7 +302,7 @@ const App = () => {
       ? formData.__collectionPath.split('|')
       : activeUndertakingsPath;
     const targetId = formData.id || normalizedEmail;
-    const { id, sourcePath, __collectionPath, ...recordData } = formData;
+    const recordData = Object.fromEntries(Object.entries(formData).filter(([key]) => !['id', 'sourcePath', '__collectionPath'].includes(key)));
     const now = new Date().toISOString();
 
     try {
