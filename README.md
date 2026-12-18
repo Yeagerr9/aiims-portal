@@ -53,7 +53,7 @@ Review the live Firebase project and the actual data paths before deploying. Dep
 firebase deploy --only firestore:rules --project aiims-compliance-portal
 ```
 
-This deployment is not performed automatically by the pull-request preview workflow. Verify rules with an authorized administrator and a non-admin test account before production use. Also review Firebase App Check, authorized domains, usage monitoring, backups, recovery, data retention, and incident handling.
+This deployment is not performed automatically by the Hosting workflows. Verify rules with an authorized administrator and a non-admin test account before production use. Also review Firebase App Check, authorized domains, usage monitoring, backups, recovery, data retention, and incident handling.
 
 The application reads the configured direct collection paths and chooses a writable source only after all configured path listeners have resolved. It no longer uses broad collection-group reads. Do not consolidate legacy collections without a separately planned and verified migration.
 
@@ -75,4 +75,12 @@ The GitHub Actions validation workflow runs `npm ci`, reports npm audit findings
 
 ## Deployment
 
-Firebase Hosting publishes the Vite build output from `dist`. Review the Firebase project, GitHub Actions secrets, access permissions, security rules, and preview/live deployment workflows before merging or publishing changes. The pull-request preview does not deploy Firestore rules or alter the live Hosting site.
+Pull requests deploy to a Firebase Hosting preview. Merging to `main` does **not** automatically publish to the live Hosting site. Live release is a separate, manually dispatched GitHub Actions workflow and is restricted to the `main` branch. The workflow requires the exact confirmation value `DEPLOY` and uses the GitHub `production` environment; configure required reviewers for that environment in repository settings where available.
+
+Before a live release, an authorized operator must:
+1. Assign the required Firebase custom claims to approved administrator accounts using the Firebase Admin SDK.
+2. Review the actual production Firestore data paths and deploy `firestore.rules`.
+3. Test permitted access with an approved administrator and denied access with a non-admin account.
+4. Confirm recovery/backup arrangements and obtain the required institutional release approval.
+
+The Hosting deployment workflow does not deploy Firestore rules or provision custom claims. Do not run the live deployment until these checks are complete.
