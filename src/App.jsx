@@ -293,51 +293,68 @@ const App = () => {
 
   const handleSave = async (e) => {
     e.preventDefault();
-    const isNew = !employees.find(emp => emp.email === formData.email);
-    
-    await setDoc(
-      doc(db, ...activeUndertakingsPath, formData.email), 
-      {
-        ...formData, 
-        status: formData.undertakingReceived ? 'Accepted' : 'Pending', 
-        updatedAt: new Date().toISOString()
-      }, 
-      { merge: true }
-    );
+    const normalizedEmail = String(formData.email || '').trim().toLowerCase();
+    if (!normalizedEmail) return;
 
-    // Add audit log
-    await addDoc(
-      collection(db, ...activeAuditLogsPath),
-      {
+    const existing = employees.find((emp) => (emp.email || '').toLowerCase() === normalizedEmail);
+    const isNew = !existing;
+    const targetPath = formData.__collectionPath
+      ? formData.__collectionPath.split('|')
+      : activeUndertakingsPath;
+    const targetId = formData.id || normalizedEmail;
+    const { id, sourcePath, __collectionPath, ...recordData } = formData;
+    const now = new Date().toISOString();
+
+    try {
+      await setDoc(
+        doc(db, ...targetPath, targetId),
+        {
+          ...recordData,
+          email: normalizedEmail,
+          status: formData.undertakingReceived ? 'Accepted' : 'Pending',
+          updatedAt: now,
+        },
+        { merge: true }
+      );
+
+      await addDoc(collection(db, ...activeAuditLogsPath), {
         action: isNew ? 'Created' : 'Updated',
         details: `${isNew ? 'Added' : 'Updated'} record for ${formData.firstName} ${formData.lastName}`,
-        timestamp: new Date().toISOString(),
-        user: adminUser.email
-      }
-    );
+        timestamp: now,
+        user: adminUser.email,
+      });
 
-    setIsAddModalOpen(false);
-    setFormData({ firstName: '', lastName: '', email: '', department: '', phone: '', position: '', undertakingReceived: false });
-    
-    if (formData.undertakingReceived && isNew) {
-      setShowConfetti(true);
-      setTimeout(() => setShowConfetti(false), 5000);
+      setIsAddModalOpen(false);
+      setFormData({ firstName: '', lastName: '', email: '', department: '', phone: '', position: '', undertakingReceived: false });
+
+      if (formData.undertakingReceived && isNew) {
+        setShowConfetti(true);
+        setTimeout(() => setShowConfetti(false), 3000);
+      }
+    } catch (error) {
+      console.error('Unable to save staff record:', error);
+      alert(`Unable to save the staff record: ${error.message}`);
     }
   };
 
-  const handleDelete = async (empId, empName) => {
-    if (window.confirm(`Are you sure you want to delete ${empName}?`)) {
-      await deleteDoc(doc(db, ...activeUndertakingsPath, empId));
-      
-      await addDoc(
-        collection(db, ...activeAuditLogsPath),
-        {
-          action: 'Deleted',
-          details: `Removed record for ${empName}`,
-          timestamp: new Date().toISOString(),
-          user: adminUser.email
-        }
-      );
+  const handleDelete = async (employee, empName) => {
+    if (!window.confirm(`Are you sure you want to delete ${empName}?`)) return;
+
+    const targetPath = employee.__collectionPath
+      ? employee.__collectionPath.split('|')
+      : activeUndertakingsPath;
+
+    try {
+      await deleteDoc(doc(db, ...targetPath, employee.id));
+      await addDoc(collection(db, ...activeAuditLogsPath), {
+        action: 'Deleted',
+        details: `Removed record for ${empName}`,
+        timestamp: new Date().toISOString(),
+        user: adminUser.email,
+      });
+    } catch (error) {
+      console.error('Unable to delete staff record:', error);
+      alert(`Unable to delete the staff record: ${error.message}`);
     }
   };
 
@@ -929,7 +946,7 @@ const App = () => {
                                 <Edit2 className="w-4 h-4"/>
                               </button>
                               <button 
-                                onClick={() => handleDelete(emp.id, `${emp.firstName} ${emp.lastName}`)}
+                                onClick={() => handleDelete(emp, `${emp.firstName} ${emp.lastName}`)}
                                 className="p-2 text-red-600 hover:bg-red-500/10 rounded-lg transition-all"
                               >
                                 <Trash2 className="w-4 h-4"/>
