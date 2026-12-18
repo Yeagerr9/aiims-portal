@@ -71,7 +71,7 @@ CSV exports can contain personal information. Store and share them only through 
 
 ## Validation and dependency maintenance
 
-The GitHub Actions validation workflow runs dependency remediation within the declared compatible version ranges, reports the remaining npm advisories, and validates lint/build. The generated lockfile is uploaded as a workflow artifact for review. Do not assume a passing build means the dependency audit is clean.
+The GitHub Actions validation workflow runs `npm ci`, reports npm audit findings, and validates lint/build against the committed lockfile. The dependency lockfile is reviewed and committed with code changes; CI is read-only. A passing build does not replace dependency or runtime security review.
 
 ## Deployment
 
