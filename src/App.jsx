@@ -92,6 +92,14 @@ const App = () => {
   const [isSendingSettingsReset, setIsSendingSettingsReset] = useState(false);
   const [settingsNotice, setSettingsNotice] = useState('');
   const [settingsError, setSettingsError] = useState('');
+  const [fontSizePreference, setFontSizePreference] = useState(() => {
+    try {
+      const saved = window.localStorage.getItem('aiims-portal-font-size');
+      return ['standard', 'comfortable', 'large'].includes(saved) ? saved : 'comfortable';
+    } catch {
+      return 'comfortable';
+    }
+  });
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [isLoadingData, setIsLoadingData] = useState(true);
@@ -127,6 +135,21 @@ const App = () => {
       console.warn('Unable to persist portal appearance preference:', error);
     }
   }, [darkMode]);
+
+  useEffect(() => {
+    const fontScale = {
+      standard: '1',
+      comfortable: '1.06',
+      large: '1.12',
+    }[fontSizePreference] || '1.06';
+
+    document.documentElement.style.setProperty('--portal-font-scale', fontScale);
+    try {
+      window.localStorage.setItem('aiims-portal-font-size', fontSizePreference);
+    } catch (error) {
+      console.warn('Unable to persist portal font-size preference:', error);
+    }
+  }, [fontSizePreference]);
 
   // Theme Constants
   const bgClass = darkMode ? "bg-slate-950 text-slate-100" : "bg-slate-50 text-slate-900";
@@ -1502,6 +1525,34 @@ const App = () => {
                     </button>
                   </div>
                   <p className="portal-settings-footnote">Your appearance preference is saved in this browser and will be restored on your next visit.</p>
+                  <div className="portal-font-setting">
+                    <div className="portal-font-setting-heading">
+                      <div>
+                        <strong>Interface text size</strong>
+                        <span>Increase smaller labels and text for easier reading.</span>
+                      </div>
+                      <span className="portal-font-sample" aria-hidden="true">Aa</span>
+                    </div>
+                    <div className="portal-font-options" role="group" aria-label="Interface text size">
+                      {[
+                        { id: 'standard', label: 'Standard', sample: 'Aa' },
+                        { id: 'comfortable', label: 'Comfortable', sample: 'Aa' },
+                        { id: 'large', label: 'Large', sample: 'Aa' },
+                      ].map((option) => (
+                        <button
+                          key={option.id}
+                          type="button"
+                          className={'portal-font-option ' + (fontSizePreference === option.id ? 'selected' : '')}
+                          aria-pressed={fontSizePreference === option.id}
+                          onClick={() => setFontSizePreference(option.id)}
+                        >
+                          <span className={'portal-font-option-sample sample-' + option.id}>{option.sample}</span>
+                          <span>{option.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                    <p className="portal-settings-footnote">This setting is saved in this browser and applies across the portal. Comfortable is the default.</p>
+                  </div>
                 </section>
 
                 <section className="portal-settings-card">
