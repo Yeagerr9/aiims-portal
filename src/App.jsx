@@ -16,7 +16,9 @@ import {
   Moon, Sun, LogOut, XCircle, Edit2, Trash2, 
   CheckCircle2, Clock, UserCircle, 
   Download, Upload, Users,
-  FileText, Calendar, Mail, Phone, Award
+  FileText, Calendar, Mail, Phone, Award,
+  Menu, PanelLeftClose, PanelLeftOpen, ShieldCheck, ChevronRight,
+  ArrowUpRight, UserPlus, AlertCircle
 } from 'lucide-react';
 
 // --- Firebase Configuration ---
@@ -62,14 +64,17 @@ const StatusBadge = ({ status }) => {
   );
 };
 
-const StatCard = ({ icon, label, value }) => {
+const StatCard = ({ icon, label, value, note, tone = 'blue' }) => {
   const IconComponent = icon;
   return (
-    <div className="portal-card portal-stat">
-      <div className="portal-stat-icon"><IconComponent className="w-5 h-5" aria-hidden="true" /></div>
+    <article className={'portal-stat portal-stat-' + tone}>
+      <div className="portal-stat-head">
+        <span className="portal-stat-icon"><IconComponent className="w-5 h-5" aria-hidden="true" /></span>
+        <span className="portal-stat-note">{note}</span>
+      </div>
       <p className="portal-stat-value">{value}</p>
       <p className="portal-stat-label">{label}</p>
-    </div>
+    </article>
   );
 };
 
@@ -77,6 +82,8 @@ const App = () => {
   const [adminUser, setAdminUser] = useState(null); 
   const [darkMode, setDarkMode] = useState(false); 
   const [activeView, setActiveView] = useState('dashboard');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [isLoadingData, setIsLoadingData] = useState(true);
   const [employees, setEmployees] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
@@ -284,6 +291,17 @@ const App = () => {
       return matchesSearch && matchesDept && matchesStatus;
     });
   }, [employees, searchTerm, filterDept, filterStatus]);
+  const pageTitle = {
+    dashboard: 'Dashboard',
+    registry: 'Staff Registry',
+    departments: 'Departments',
+    audit: 'Audit Trail',
+  }[activeView] || 'Dashboard';
+  const todayLabel = new Date().toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
 
   const handleSave = async (e) => {
     e.preventDefault();
@@ -650,483 +668,694 @@ const App = () => {
   }
 
   return (
-    <div className={`portal-shell ${darkMode ? "portal-dark dark" : ""}`}>
+    <div className={'portal-shell ' + (darkMode ? 'portal-dark dark ' : '') + (sidebarCollapsed ? 'sidebar-collapsed ' : '') + (mobileNavOpen ? 'mobile-nav-open' : '')}>
       {showConfetti && <Confetti recycle={false} numberOfPieces={500} />}
 
-      {/* Enhanced Sidebar */}
+      {mobileNavOpen && (
+        <button
+          type="button"
+          className="portal-mobile-backdrop"
+          aria-label="Close navigation"
+          onClick={() => setMobileNavOpen(false)}
+        />
+      )}
+
       <aside className="portal-sidebar">
-        {/* Logo Section */}
         <div className="portal-brand">
-          <div className="flex items-center gap-3 mb-4">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-blue-700 flex items-center justify-center shadow-lg shadow-blue-600/20">
-              <img src={aiimsLogo} className="w-6 h-6 object-contain" alt="AIIMS Logo" />
-            </div>
-            <div>
-              <span className="font-bold text-lg">AIIMS Portal</span>
-              <p className="text-xs opacity-40">Compliance System</p>
-            </div>
+          <div className="portal-brand-mark">
+            <img src={aiimsLogo} alt="AIIMS Raipur emblem" />
           </div>
-          <div className="portal-user flex items-center gap-2 p-3 rounded-lg bg-blue-500/5 border border-blue-500/10">
-            <UserCircle className="w-4 h-4 text-blue-600" />
-            <div className="flex-1 min-w-0">
-              <p className="text-xs font-medium truncate">{adminUser.email}</p>
-              <p className="text-[10px] opacity-40">Administrator</p>
-            </div>
+          <div className="portal-brand-copy">
+            <strong>AIIMS Raipur</strong>
+            <span>Staff Compliance Portal</span>
           </div>
         </div>
 
-        {/* Navigation */}
-        <nav className="portal-nav">
+        <div className="portal-sidebar-account">
+          <span className="portal-account-avatar">
+            {String(adminUser.email || 'A').slice(0, 1).toUpperCase()}
+          </span>
+          <div className="portal-account-copy">
+            <strong title={adminUser.email}>{adminUser.email}</strong>
+            <span>Portal administrator</span>
+          </div>
+          <span className="portal-account-status" title="Signed in" />
+        </div>
+
+        <div className="portal-nav-caption">WORKSPACE</div>
+        <nav className="portal-nav" aria-label="Main navigation">
           {[
             { id: 'dashboard', icon: LayoutDashboard, label: 'Dashboard', badge: null },
             { id: 'registry', icon: List, label: 'Staff Registry', badge: stats.total },
             { id: 'departments', icon: Building2, label: 'Departments', badge: Object.keys(stats.departments).length },
             { id: 'audit', icon: History, label: 'Audit Trail', badge: null },
           ].map((item) => (
-            <button 
-              key={item.id} 
-              onClick={() => setActiveView(item.id)} 
-              className={`portal-nav-item ${activeView === item.id ? 'active' : ''}`}
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => {
+                setActiveView(item.id);
+                setMobileNavOpen(false);
+              }}
+              className={'portal-nav-item ' + (activeView === item.id ? 'active' : '')}
+              aria-current={activeView === item.id ? 'page' : undefined}
+              title={sidebarCollapsed ? item.label : undefined}
             >
-              <div className="flex items-center gap-3">
-                <item.icon className="w-4 h-4" /> 
-                {item.label}
-              </div>
+              <span className="portal-nav-leading">
+                <item.icon className="w-[18px] h-[18px]" aria-hidden="true" />
+                <span className="portal-nav-label">{item.label}</span>
+              </span>
               {item.badge !== null && (
-                <span className={`text-xs px-2 py-0.5 rounded-full ${
-                  activeView === item.id 
-                    ? 'bg-white/20' 
-                    : 'bg-blue-500/10 text-blue-600'
-                }`}>
-                  {item.badge}
-                </span>
+                <span className="portal-nav-badge">{item.badge}</span>
               )}
             </button>
           ))}
         </nav>
 
-        {/* Footer Actions */}
-        <div className="portal-sidebar-footer">
-          <button 
-            onClick={() => setDarkMode(!darkMode)}
-            className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all ${
-              darkMode ? 'hover:bg-slate-800/50' : 'hover:bg-slate-100'
-            }`}
-          >
-            {darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
-            {darkMode ? 'Light Mode' : 'Dark Mode'}
-          </button>
-          <button 
-            onClick={() => signOut(auth)} 
-            className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-red-500 hover:bg-red-500/5 rounded-xl transition-all font-medium"
-          >
-            <LogOut className="w-4 h-4" /> 
-            Sign Out
-          </button>
+        <div className="portal-sidebar-bottom">
+          <div className="portal-secure-note">
+            <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+            <div className="portal-secure-copy">
+              <strong>Institutional workspace</strong>
+              <span>Authorized access only</span>
+            </div>
+          </div>
+          <div className="portal-sidebar-actions">
+            <button
+              type="button"
+              onClick={() => setDarkMode(!darkMode)}
+              className="portal-sidebar-action"
+              title={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+            >
+              {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              <span>{darkMode ? 'Light mode' : 'Dark mode'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => signOut(auth)}
+              className="portal-sidebar-action portal-signout"
+              title="Sign out"
+            >
+              <LogOut className="w-4 h-4" />
+              <span>Sign out</span>
+            </button>
+          </div>
+          <div className="portal-sidebar-footer-text">AIIMS RAIPUR <span>•</span> INTERNAL PORTAL</div>
         </div>
       </aside>
 
-      {/* Main Content Area */}
-      <main className="portal-main flex flex-col min-w-0">
-        {/* Enhanced Header */}
+      <main className="portal-main">
         <header className="portal-topbar">
-          <div>
-            <h2 className="portal-title">{activeView === "registry" ? "Staff Registry" : activeView === "audit" ? "Audit Trail" : activeView === "departments" ? "Departments" : "Dashboard"}</h2>
-            <p className="text-xs opacity-40">Last updated: {new Date().toLocaleString()}</p>
+          <div className="portal-topbar-left">
+            <button
+              type="button"
+              className="portal-mobile-menu"
+              aria-label="Open navigation"
+              onClick={() => setMobileNavOpen(true)}
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <button
+              type="button"
+              className="portal-collapse-button"
+              aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+            >
+              {sidebarCollapsed ? <PanelLeftOpen className="w-[18px] h-[18px]" /> : <PanelLeftClose className="w-[18px] h-[18px]" />}
+            </button>
+            <div className="portal-topbar-heading">
+              <div className="portal-breadcrumb">
+                <span>AIIMS RAIPUR</span>
+                <ChevronRight className="w-3 h-3" />
+                <strong>{pageTitle}</strong>
+              </div>
+              <h2>{pageTitle}</h2>
+            </div>
           </div>
-          <div className="flex items-center gap-3">
-            {activeView === 'registry' && (
-              <>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".csv,text/csv"
-                  className="hidden"
-                  onChange={handleImportCsv}
-                />
-                <button
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={isImporting}
-                  className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-xl text-sm font-bold hover:bg-blue-700 transition-all hover:scale-[1.02]"
-                >
-                  <Upload className="w-4 h-4" />
-                  {isImporting ? 'Importing…' : 'Import CSV'}
-                </button>
-                <button
-                  onClick={exportToCsv}
-                  className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white rounded-xl text-sm font-bold hover:bg-emerald-700 transition-all hover:scale-[1.02]"
-                >
-                  <Download className="w-4 h-4" />
-                  Export CSV
-                </button>
-              </>
-            )}
+          <div className="portal-topbar-right">
+            <div className="portal-date-stamp">
+              <span>Today</span>
+              <strong>{todayLabel}</strong>
+            </div>
+            <div className="portal-topbar-user">
+              <span className="portal-topbar-avatar">{String(adminUser.email || 'A').slice(0, 1).toUpperCase()}</span>
+              <span className="portal-topbar-user-copy">
+                <strong>{adminUser.email}</strong>
+                <small>Administrator</small>
+              </span>
+            </div>
           </div>
         </header>
 
         <div className="portal-content">
           {activeView === 'dashboard' && (
-            <div className="space-y-8 max-w-7xl mx-auto">
-              {/* Stats Grid */}
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                <StatCard 
-                  icon={Users} 
-                  label="Total Staff" 
-                  value={stats.total}
-                />
-                <StatCard 
-                  icon={CheckCircle2} 
-                  label="Compliant" 
-                  value={stats.compliant}
-                />
-                <StatCard 
-                  icon={Clock} 
-                  label="Pending" 
-                  value={stats.pending}
-                />
-                <StatCard 
-                  icon={Award} 
-                  label="Compliance Rate" 
-                  value={`${stats.percentage}%`}
-                />
-              </div>
-
-              {/* Main Dashboard Grid */}
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                {/* Recent Activity */}
-                <div className={`lg:col-span-2 p-6 rounded-2xl border ${cardClass}`}>
-                  <div className="flex items-center justify-between mb-6">
-                    <h3 className="text-lg font-bold">Recent Activity</h3>
-                    <button className="text-sm text-blue-600 hover:text-blue-700 font-medium">
-                      View All →
+            <div className="portal-view-stack">
+              <section className="portal-welcome">
+                <div className="portal-welcome-grid">
+                  <div className="portal-welcome-copy">
+                    <span className="portal-welcome-eyebrow">
+                      <ShieldCheck className="w-4 h-4" />
+                      AIIMS RAIPUR <span> / </span> ADMINISTRATIVE WORKSPACE
+                    </span>
+                    <h1>Staff compliance overview</h1>
+                    <p>Monitor undertaking submissions and review staff records across institutional departments.</p>
+                  </div>
+                  <div className="portal-welcome-action">
+                    <div className="portal-welcome-date">
+                      <span>REPORTING DATE</span>
+                      <strong>{todayLabel}</strong>
+                    </div>
+                    <button
+                      type="button"
+                      className="portal-button portal-button-light"
+                      onClick={() => setActiveView('registry')}
+                    >
+                      Open staff registry <ArrowUpRight className="w-4 h-4" />
                     </button>
                   </div>
-                  <div className="space-y-3">
-                    {auditLogs.slice(0, 6).map((log, i) => (
-                      <div key={i} className={`flex items-start gap-4 p-4 rounded-xl ${darkMode ? 'bg-slate-800/50' : 'bg-slate-50'} group hover:scale-[1.01] transition-all`}>
-                        <div className={`p-2 rounded-lg ${darkMode ? 'bg-blue-500/10' : 'bg-blue-500/5'}`}>
-                          <FileText className="w-4 h-4 text-blue-600" />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm font-medium mb-1">{log.details}</p>
-                          <div className="flex items-center gap-3 text-xs opacity-40">
-                            <span>{new Date(log.timestamp).toLocaleDateString()}</span>
-                            <span>•</span>
-                            <span>{log.user}</span>
-                          </div>
-                        </div>
-                        <span className={`px-2 py-1 rounded-md text-xs font-semibold ${
-                          log.action === 'Created' ? 'bg-emerald-500/10 text-emerald-600' :
-                          log.action === 'Updated' ? 'bg-blue-500/10 text-blue-600' :
-                          'bg-red-500/10 text-red-600'
-                        }`}>
-                          {log.action}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
                 </div>
+                <div className="portal-welcome-foot">
+                  <span><span className="portal-welcome-dot" /> Live institutional records</span>
+                  <span>Staff undertaking management</span>
+                </div>
+              </section>
 
-                {/* Compliance Meter */}
-                <div className={`p-6 rounded-2xl border ${cardClass} flex flex-col items-center justify-center text-center`}>
-                  <div className="relative w-40 h-40 mb-6">
-                    <svg className="w-full h-full transform -rotate-90">
-                      <circle
-                        cx="80"
-                        cy="80"
-                        r="70"
-                        stroke={darkMode ? '#1e293b' : '#e2e8f0'}
-                        strokeWidth="12"
-                        fill="none"
-                      />
-                      <circle
-                        cx="80"
-                        cy="80"
-                        r="70"
-                        stroke="url(#gradient)"
-                        strokeWidth="12"
-                        fill="none"
-                        strokeLinecap="round"
-                        strokeDasharray={`${(stats.percentage / 100) * 440} 440`}
-                        className="transition-all duration-1000"
-                      />
-                      <defs>
-                        <linearGradient id="gradient" x1="0%" y1="0%" x2="100%" y2="100%">
-                          <stop offset="0%" stopColor="#3b82f6" />
-                          <stop offset="100%" stopColor="#10b981" />
-                        </linearGradient>
-                      </defs>
-                    </svg>
-                    <div className="absolute inset-0 flex items-center justify-center">
-                      <div>
-                        <div className="text-4xl font-bold">{stats.percentage}%</div>
-                        <div className="text-xs opacity-40 mt-1">Complete</div>
+              <section className="portal-stats-grid" aria-label="Compliance summary">
+                <StatCard icon={Users} label="Total staff" value={stats.total.toLocaleString('en-IN')} note="Registered personnel" tone="blue" />
+                <StatCard icon={CheckCircle2} label="Compliant" value={stats.compliant.toLocaleString('en-IN')} note="Verified undertakings" tone="green" />
+                <StatCard icon={Clock} label="Pending" value={stats.pending.toLocaleString('en-IN')} note="Awaiting submission" tone="amber" />
+                <StatCard icon={Award} label="Compliance rate" value={stats.percentage + '%'} note="Overall completion" tone="violet" />
+              </section>
+
+              <section className="portal-dashboard-primary">
+                <article className="portal-panel portal-compliance-panel">
+                  <div className="portal-panel-heading">
+                    <div>
+                      <span className="portal-overline">COMPLIANCE STATUS</span>
+                      <h3>Undertaking completion</h3>
+                      <p>Current status across all registered staff records.</p>
+                    </div>
+                    <span className="portal-panel-chip">Institution-wide</span>
+                  </div>
+                  <div className="portal-compliance-content">
+                    <div className="portal-compliance-gauge" style={{ '--progress': stats.percentage + '%' }}>
+                      <div className="portal-compliance-gauge-inner">
+                        <strong>{stats.percentage}%</strong>
+                        <span>complete</span>
+                      </div>
+                    </div>
+                    <div className="portal-compliance-breakdown">
+                      <div className="portal-breakdown-item">
+                        <div className="portal-breakdown-label">
+                          <span className="portal-legend-dot portal-dot-green" />
+                          <span>Submitted and verified</span>
+                          <strong>{stats.compliant.toLocaleString('en-IN')}</strong>
+                        </div>
+                        <div className="portal-progress-track">
+                          <span className="portal-progress-green" style={{ width: stats.total ? (stats.compliant / stats.total * 100) + '%' : '0%' }} />
+                        </div>
+                      </div>
+                      <div className="portal-breakdown-item">
+                        <div className="portal-breakdown-label">
+                          <span className="portal-legend-dot portal-dot-amber" />
+                          <span>Awaiting submission</span>
+                          <strong>{stats.pending.toLocaleString('en-IN')}</strong>
+                        </div>
+                        <div className="portal-progress-track">
+                          <span className="portal-progress-amber" style={{ width: stats.total ? (stats.pending / stats.total * 100) + '%' : '0%' }} />
+                        </div>
+                      </div>
+                      <div className="portal-compliance-footnote">
+                        <span>{stats.total.toLocaleString('en-IN')} total staff records</span>
+                        <span>{stats.percentage}% complete</span>
                       </div>
                     </div>
                   </div>
-                  <h4 className="font-bold text-lg mb-2">Total Compliance</h4>
-                  <p className="text-sm opacity-60">
-                    {stats.compliant} of {stats.total} staff members
-                  </p>
-                </div>
-              </div>
+                  <div className="portal-panel-footer">
+                    <button
+                      type="button"
+                      className="portal-text-link"
+                      onClick={() => {
+                        setFilterStatus('compliant');
+                        setFilterDept('all');
+                        setSearchTerm('');
+                        setActiveView('registry');
+                      }}
+                    >
+                      View compliant staff <ChevronRight className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      className="portal-text-link"
+                      onClick={() => {
+                        setFilterStatus('pending');
+                        setFilterDept('all');
+                        setSearchTerm('');
+                        setActiveView('registry');
+                      }}
+                    >
+                      Review pending <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </article>
 
-              {/* Department Quick Stats */}
-              <div className={`p-6 rounded-2xl border ${cardClass}`}>
-                <h3 className="text-lg font-bold mb-6">Department Overview</h3>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  {Object.entries(stats.departments).slice(0, 6).map(([name, data]) => {
-                    const percentage = Math.round((data.compliant / data.total) * 100);
-                    return (
-                      <div key={name} className={`p-4 rounded-xl ${darkMode ? 'bg-slate-800/50' : 'bg-slate-50'}`}>
-                        <div className="flex items-center justify-between mb-3">
-                          <h4 className="font-semibold text-sm">{name}</h4>
-                          <span className="text-xs font-bold text-blue-600">{percentage}%</span>
+                <article className="portal-panel portal-priority-panel">
+                  <div className="portal-priority-icon"><AlertCircle className="w-5 h-5" /></div>
+                  <span className="portal-overline">ACTION REQUIRED</span>
+                  <h3>{stats.pending.toLocaleString('en-IN')} staff records pending</h3>
+                  <p>These records are currently marked as awaiting undertaking submission. Review the pending list to follow up with the concerned departments.</p>
+                  <div className="portal-priority-divider" />
+                  <div className="portal-priority-meta">
+                    <span>Pending share</span>
+                    <strong>{stats.total ? Math.round((stats.pending / stats.total) * 100) : 0}% of records</strong>
+                  </div>
+                  <div className="portal-progress-track portal-priority-track">
+                    <span style={{ width: (stats.total ? (stats.pending / stats.total * 100) : 0) + '%' }} />
+                  </div>
+                  <div className="portal-priority-actions">
+                    <button
+                      type="button"
+                      className="portal-button portal-button-primary"
+                      onClick={() => {
+                        setFilterStatus('pending');
+                        setFilterDept('all');
+                        setSearchTerm('');
+                        setActiveView('registry');
+                      }}
+                    >
+                      Review pending staff <ArrowUpRight className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      className="portal-button portal-button-secondary"
+                      onClick={() => {
+                        setFormData({ firstName: '', lastName: '', email: '', department: '', phone: '', position: '', undertakingReceived: false });
+                        setIsAddModalOpen(true);
+                      }}
+                    >
+                      <UserPlus className="w-4 h-4" /> Add staff record
+                    </button>
+                  </div>
+                </article>
+              </section>
+
+              <section className="portal-dashboard-secondary">
+                <article className="portal-panel portal-activity-panel">
+                  <div className="portal-panel-heading">
+                    <div>
+                      <span className="portal-overline">AUDIT & ACTIVITY</span>
+                      <h3>Recent activity</h3>
+                      <p>Latest recorded changes to staff compliance records.</p>
+                    </div>
+                    <button type="button" className="portal-text-link" onClick={() => setActiveView('audit')}>
+                      View audit trail <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                  {auditLogs.length ? (
+                    <div className="portal-activity-list">
+                      {auditLogs.slice(0, 5).map((log, i) => (
+                        <div className="portal-activity-row" key={log.id || i}>
+                          <span className={'portal-activity-icon ' + (log.action === 'Created' ? 'activity-created' : log.action === 'Deleted' ? 'activity-deleted' : 'activity-updated')}>
+                            {log.action === 'Created' ? <Plus className="w-4 h-4" /> : log.action === 'Deleted' ? <Trash2 className="w-4 h-4" /> : <Edit2 className="w-4 h-4" />}
+                          </span>
+                          <div className="portal-activity-body">
+                            <strong>{log.details || 'Staff record updated'}</strong>
+                            <span>{log.user || 'Administrator'} <span>•</span> {log.timestamp ? new Date(log.timestamp).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Date not available'}</span>
+                          </div>
+                          <span className={'portal-activity-tag ' + (log.action === 'Created' ? 'tag-created' : log.action === 'Deleted' ? 'tag-deleted' : 'tag-updated')}>{log.action || 'Updated'}</span>
                         </div>
-                        <div className="w-full h-2 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
-                          <div 
-                            className="h-full bg-gradient-to-r from-blue-600 to-emerald-600 rounded-full transition-all duration-1000"
-                            style={{ width: `${percentage}%` }}
-                          />
-                        </div>
-                        <p className="text-xs opacity-40 mt-2">
-                          {data.compliant} / {data.total} compliant
-                        </p>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="portal-empty-state">
+                      <ClipboardList className="w-8 h-8" />
+                      <strong>No activity recorded yet</strong>
+                      <span>Staff record updates will appear here.</span>
+                    </div>
+                  )}
+                </article>
+
+                <article className="portal-panel portal-department-snapshot">
+                  <div className="portal-panel-heading">
+                    <div>
+                      <span className="portal-overline">DEPARTMENT SNAPSHOT</span>
+                      <h3>Department overview</h3>
+                      <p>Departments with the highest staff counts.</p>
+                    </div>
+                    <button type="button" className="portal-icon-link" onClick={() => setActiveView('departments')} aria-label="View all departments">
+                      <ArrowUpRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                  {Object.entries(stats.departments).length ? (
+                    <div className="portal-department-list">
+                      {Object.entries(stats.departments)
+                        .sort((a, b) => b[1].total - a[1].total)
+                        .slice(0, 5)
+                        .map(([name, data]) => {
+                          const percentage = data.total ? Math.round((data.compliant / data.total) * 100) : 0;
+                          return (
+                            <button
+                              type="button"
+                              className="portal-department-row"
+                              key={name}
+                              onClick={() => {
+                                setFilterDept(name);
+                                setFilterStatus('all');
+                                setSearchTerm('');
+                                setActiveView('registry');
+                              }}
+                            >
+                              <span className="portal-department-row-name">{name}</span>
+                              <span className="portal-department-row-track"><span style={{ width: percentage + '%' }} /></span>
+                              <strong>{percentage}%</strong>
+                            </button>
+                          );
+                        })}
+                    </div>
+                  ) : (
+                    <div className="portal-empty-state compact">
+                      <Building2 className="w-7 h-7" />
+                      <strong>No department data available</strong>
+                    </div>
+                  )}
+                  <button type="button" className="portal-text-link portal-department-all" onClick={() => setActiveView('departments')}>
+                    Explore all departments <ChevronRight className="w-4 h-4" />
+                  </button>
+                </article>
+              </section>
             </div>
           )}
 
           {activeView === 'registry' && (
-            <div className="max-w-7xl mx-auto">
-              <div className={`rounded-2xl border ${cardClass} overflow-hidden`}>
-                {/* Enhanced Filters */}
-                <div className={`p-6 border-b ${darkMode ? 'border-slate-800' : 'border-slate-200'} space-y-4`}>
-                  <div className="flex flex-wrap items-center gap-4">
-                    <div className="relative flex-1 min-w-[300px]">
-                      <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 opacity-40" />
-                      <input 
-                        className={`w-full pl-11 pr-4 py-3 text-sm rounded-xl border ${
-                          darkMode ? 'bg-slate-800 border-slate-700' : 'bg-slate-50 border-slate-200'
-                        } focus:ring-2 focus:ring-blue-600 focus:border-transparent outline-none transition-all`}
-                        placeholder="Search by name or email..." 
-                        value={searchTerm} 
-                        onChange={e => setSearchTerm(e.target.value)} 
-                      />
-                    </div>
-                    <select 
-                      className={`px-4 py-3 rounded-xl border text-sm font-medium ${
-                        darkMode ? 'bg-slate-800 border-slate-700' : 'bg-slate-50 border-slate-200'
-                      } outline-none focus:ring-2 focus:ring-blue-600`}
+            <div className="portal-view-stack">
+              <div className="portal-page-heading">
+                <div>
+                  <span className="portal-overline">STAFF MANAGEMENT</span>
+                  <h1>Staff Registry</h1>
+                  <p>Search, review and maintain institutional staff undertaking records.</p>
+                </div>
+                <div className="portal-page-actions">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".csv,text/csv"
+                    className="hidden"
+                    onChange={handleImportCsv}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={isImporting}
+                    className="portal-button portal-button-secondary"
+                  >
+                    <Upload className="w-4 h-4" /> {isImporting ? 'Importing…' : 'Import CSV'}
+                  </button>
+                  <button type="button" onClick={exportToCsv} className="portal-button portal-button-secondary">
+                    <Download className="w-4 h-4" /> Export CSV
+                  </button>
+                </div>
+              </div>
+
+              <div className="portal-registry-summary">
+                <div>
+                  <strong>{filteredEmployees.length.toLocaleString('en-IN')}</strong>
+                  <span>records shown</span>
+                </div>
+                <span className="portal-summary-divider" />
+                <div>
+                  <strong>{stats.total.toLocaleString('en-IN')}</strong>
+                  <span>total staff</span>
+                </div>
+                <span className="portal-summary-divider" />
+                <div>
+                  <strong>{stats.pending.toLocaleString('en-IN')}</strong>
+                  <span>pending undertakings</span>
+                </div>
+              </div>
+
+              <section className="portal-table-card">
+                <div className="portal-table-toolbar">
+                  <div className="portal-search-wrap">
+                    <Search className="w-4 h-4" />
+                    <input
+                      className="portal-field portal-search-field"
+                      placeholder="Search by name or email address…"
+                      aria-label="Search staff records"
+                      value={searchTerm}
+                      onChange={e => setSearchTerm(e.target.value)}
+                    />
+                  </div>
+                  <div className="portal-filter-controls">
+                    <select
+                      className="portal-field portal-select-field"
+                      aria-label="Filter by department"
                       value={filterDept}
                       onChange={e => setFilterDept(e.target.value)}
                     >
-                      <option value="all">All Departments</option>
-                      {Object.keys(stats.departments).map(dept => (
+                      <option value="all">All departments</option>
+                      {Object.keys(stats.departments).sort().map(dept => (
                         <option key={dept} value={dept}>{dept}</option>
                       ))}
                     </select>
-                    <select 
-                      className={`px-4 py-3 rounded-xl border text-sm font-medium ${
-                        darkMode ? 'bg-slate-800 border-slate-700' : 'bg-slate-50 border-slate-200'
-                      } outline-none focus:ring-2 focus:ring-blue-600`}
+                    <select
+                      className="portal-field portal-select-field"
+                      aria-label="Filter by undertaking status"
                       value={filterStatus}
                       onChange={e => setFilterStatus(e.target.value)}
                     >
-                      <option value="all">All Status</option>
+                      <option value="all">All statuses</option>
                       <option value="compliant">Compliant</option>
                       <option value="pending">Pending</option>
                     </select>
-                    <button 
+                    <button
+                      type="button"
+                      className="portal-button portal-button-primary"
                       onClick={() => {
                         setFormData({ firstName: '', lastName: '', email: '', department: '', phone: '', position: '', undertakingReceived: false });
                         setIsAddModalOpen(true);
-                      }} 
-                      className="px-6 py-3 bg-gradient-to-r from-blue-600 to-blue-700 text-white rounded-xl text-sm font-bold hover:shadow-lg hover:shadow-blue-600/30 transition-all hover:scale-[1.02] flex items-center gap-2"
+                      }}
                     >
-                      <Plus className="w-4 h-4" />
-                      Add Staff
+                      <Plus className="w-4 h-4" /> Add staff
                     </button>
-                  </div>
-                  <div className="flex items-center gap-2 text-sm opacity-60">
-                    <span>Showing {filteredEmployees.length} of {stats.total} records</span>
                   </div>
                 </div>
 
-                {/* Enhanced Table */}
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-sm">
-                    <thead className={`${darkMode ? 'bg-slate-800/50' : 'bg-slate-50'} text-xs font-bold uppercase tracking-wider`}>
+                <div className="portal-table-heading">
+                  <div>
+                    <h3>Institutional staff records</h3>
+                    <p>Showing {filteredEmployees.length.toLocaleString('en-IN')} of {stats.total.toLocaleString('en-IN')} records</p>
+                  </div>
+                  <span className="portal-table-live"><span /> Record list</span>
+                </div>
+
+                <div className="portal-table-wrap">
+                  <table className="portal-table">
+                    <thead>
                       <tr>
-                        <th className="p-4 opacity-60">Staff Member</th>
-                        <th className="p-4 opacity-60">Contact</th>
-                        <th className="p-4 opacity-60">Department</th>
-                        <th className="p-4 opacity-60 text-center">Status</th>
-                        <th className="p-4 opacity-60">Last Updated</th>
-                        <th className="p-4 opacity-60 text-right">Actions</th>
+                        <th>Staff member</th>
+                        <th>Contact details</th>
+                        <th>Department</th>
+                        <th>Undertaking status</th>
+                        <th>Last updated</th>
+                        <th className="text-right">Actions</th>
                       </tr>
                     </thead>
-                    <tbody className={`divide-y ${darkMode ? 'divide-slate-800' : 'divide-slate-200'}`}>
-                      {filteredEmployees.map(emp => (
-                        <tr key={emp.id} className={`${darkMode ? 'hover:bg-slate-800/50' : 'hover:bg-slate-50'} transition-colors`}>
-                          <td className="p-4">
-                            <div className="flex items-center gap-3">
-                              <div className="w-10 h-10 rounded-full bg-gradient-to-br from-blue-600 to-blue-700 flex items-center justify-center text-white font-bold text-sm">
-                                {emp.firstName?.[0]}{emp.lastName?.[0]}
-                              </div>
-                              <div>
-                                <div className="font-semibold">{emp.firstName} {emp.lastName}</div>
-                                <div className="text-xs opacity-40">{emp.position || 'Staff Member'}</div>
-                              </div>
+                    <tbody>
+                      {filteredEmployees.length ? filteredEmployees.map(emp => (
+                        <tr key={emp.id}>
+                          <td>
+                            <div className="portal-person-cell">
+                              <span className="portal-person-avatar">{String(emp.firstName || '').slice(0, 1)}{String(emp.lastName || '').slice(0, 1)}</span>
+                              <span>
+                                <strong>{emp.firstName || ''} {emp.lastName || ''}</strong>
+                                <small>{emp.position || 'Staff member'}</small>
+                              </span>
                             </div>
                           </td>
-                          <td className="p-4">
-                            <div className="space-y-1">
-                              <div className="flex items-center gap-2 text-xs">
-                                <Mail className="w-3 h-3 opacity-40" />
-                                {emp.email}
-                              </div>
-                              {emp.phone && (
-                                <div className="flex items-center gap-2 text-xs opacity-60">
-                                  <Phone className="w-3 h-3" />
-                                  {emp.phone}
-                                </div>
-                              )}
+                          <td>
+                            <div className="portal-contact-cell">
+                              <span><Mail className="w-3.5 h-3.5" /> {emp.email}</span>
+                              {emp.phone && <span><Phone className="w-3.5 h-3.5" /> {emp.phone}</span>}
                             </div>
                           </td>
-                          <td className="p-4">
-                            <span className={`px-3 py-1 rounded-full text-xs font-semibold ${
-                              darkMode ? 'bg-slate-800 text-slate-300' : 'bg-slate-100 text-slate-700'
-                            }`}>
-                              {emp.department}
-                            </span>
-                          </td>
-                          <td className="p-4 text-center">
-                            <StatusBadge status={emp.undertakingReceived ? 'Accepted' : 'Pending'} />
-                          </td>
-                          <td className="p-4 text-xs opacity-60">
-                            {emp.updatedAt ? new Date(emp.updatedAt).toLocaleDateString() : 'N/A'}
-                          </td>
-                          <td className="p-4 text-right">
-                            <div className="flex items-center justify-end gap-2">
-                              <button 
-                                onClick={() => { 
-                                  setFormData(emp); 
-                                  setIsAddModalOpen(true); 
-                                }} 
-                                className="p-2 text-blue-600 hover:bg-blue-500/10 rounded-lg transition-all"
+                          <td><span className="portal-dept-chip">{emp.department || 'Unassigned'}</span></td>
+                          <td><StatusBadge status={emp.undertakingReceived ? 'Accepted' : 'Pending'} /></td>
+                          <td className="portal-date-cell">{emp.updatedAt ? new Date(emp.updatedAt).toLocaleDateString('en-IN') : '—'}</td>
+                          <td>
+                            <div className="portal-row-actions">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setFormData(emp);
+                                  setIsAddModalOpen(true);
+                                }}
+                                className="portal-row-action edit"
+                                title="Edit staff record"
+                                aria-label={'Edit ' + (emp.firstName || emp.email)}
                               >
-                                <Edit2 className="w-4 h-4"/>
+                                <Edit2 className="w-4 h-4" />
                               </button>
-                              <button 
-                                onClick={() => handleDelete(emp, `${emp.firstName} ${emp.lastName}`)}
-                                className="p-2 text-red-600 hover:bg-red-500/10 rounded-lg transition-all"
+                              <button
+                                type="button"
+                                onClick={() => handleDelete(emp, (emp.firstName || '') + ' ' + (emp.lastName || ''))}
+                                className="portal-row-action delete"
+                                title="Delete staff record"
+                                aria-label={'Delete ' + (emp.firstName || emp.email)}
                               >
-                                <Trash2 className="w-4 h-4"/>
+                                <Trash2 className="w-4 h-4" />
                               </button>
                             </div>
                           </td>
                         </tr>
-                      ))}
+                      )) : (
+                        <tr>
+                          <td colSpan={6}>
+                            <div className="portal-empty-state">
+                              <Search className="w-8 h-8" />
+                              <strong>No matching staff records</strong>
+                              <span>Try changing the search term or filters.</span>
+                              <button type="button" className="portal-text-link" onClick={() => {
+                                setSearchTerm('');
+                                setFilterDept('all');
+                                setFilterStatus('all');
+                              }}>Clear all filters <ChevronRight className="w-4 h-4" /></button>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
                     </tbody>
                   </table>
                 </div>
-              </div>
+                <div className="portal-table-footer">
+                  <span>Staff registry</span>
+                  <span>{filteredEmployees.length.toLocaleString('en-IN')} visible records</span>
+                </div>
+              </section>
             </div>
           )}
 
           {activeView === 'departments' && (
-            <div className="max-w-7xl mx-auto">
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {Object.entries(stats.departments).map(([name, data]) => {
-                  const percentage = Math.round((data.compliant / data.total) * 100);
-                  return (
-                    <div key={name} className={`p-6 rounded-2xl border ${cardClass} hover:scale-[1.02] transition-all duration-300`}>
-                      <div className="flex items-start justify-between mb-4">
-                        <div className={`p-3 rounded-xl ${darkMode ? 'bg-blue-500/10' : 'bg-blue-500/5'}`}>
-                          <Building2 className="w-5 h-5 text-blue-600" />
-                        </div>
-                        <span className={`px-3 py-1 rounded-full text-xs font-bold ${
-                          percentage >= 80 ? 'bg-emerald-500/10 text-emerald-600' :
-                          percentage >= 50 ? 'bg-amber-500/10 text-amber-600' :
-                          'bg-red-500/10 text-red-600'
-                        }`}>
-                          {percentage}%
-                        </span>
-                      </div>
-                      <h3 className="font-bold text-lg mb-4">{name}</h3>
-                      <div className="space-y-3">
-                        <div className="w-full h-3 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
-                          <div 
-                            className="h-full bg-gradient-to-r from-blue-600 to-emerald-600 rounded-full transition-all duration-1000"
-                            style={{ width: `${percentage}%` }}
-                          />
-                        </div>
-                        <div className="flex items-center justify-between text-sm">
-                          <span className="opacity-60">Progress</span>
-                          <span className="font-bold">{data.compliant} / {data.total}</span>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
+            <div className="portal-view-stack">
+              <div className="portal-page-heading">
+                <div>
+                  <span className="portal-overline">INSTITUTIONAL BREAKDOWN</span>
+                  <h1>Departments</h1>
+                  <p>Review undertaking completion across the departments represented in the staff registry.</p>
+                </div>
+                <span className="portal-heading-count">{Object.keys(stats.departments).length} departments</span>
               </div>
+
+              <div className="portal-department-summary-grid">
+                <div className="portal-summary-card">
+                  <span className="portal-summary-card-icon blue"><Building2 className="w-5 h-5" /></span>
+                  <span><small>Departments represented</small><strong>{Object.keys(stats.departments).length}</strong></span>
+                </div>
+                <div className="portal-summary-card">
+                  <span className="portal-summary-card-icon green"><Users className="w-5 h-5" /></span>
+                  <span><small>Staff registered</small><strong>{stats.total.toLocaleString('en-IN')}</strong></span>
+                </div>
+                <div className="portal-summary-card">
+                  <span className="portal-summary-card-icon amber"><Clock className="w-5 h-5" /></span>
+                  <span><small>Pending undertakings</small><strong>{stats.pending.toLocaleString('en-IN')}</strong></span>
+                </div>
+              </div>
+
+              {Object.entries(stats.departments).length ? (
+                <div className="portal-departments-grid">
+                  {Object.entries(stats.departments)
+                    .sort((a, b) => a[0].localeCompare(b[0]))
+                    .map(([name, data]) => {
+                      const percentage = data.total ? Math.round((data.compliant / data.total) * 100) : 0;
+                      return (
+                        <article className="portal-department-card" key={name}>
+                          <div className="portal-department-card-top">
+                            <span className="portal-department-card-icon"><Building2 className="w-5 h-5" /></span>
+                            <span className={'portal-department-percent ' + (percentage >= 80 ? 'good' : percentage >= 50 ? 'medium' : 'low')}>{percentage}%</span>
+                          </div>
+                          <h3>{name}</h3>
+                          <p>{data.total.toLocaleString('en-IN')} registered staff</p>
+                          <div className="portal-department-card-metrics">
+                            <div><strong>{data.compliant.toLocaleString('en-IN')}</strong><span>Compliant</span></div>
+                            <div><strong>{(data.total - data.compliant).toLocaleString('en-IN')}</strong><span>Pending</span></div>
+                          </div>
+                          <div className="portal-progress-track">
+                            <span className="portal-progress-green" style={{ width: percentage + '%' }} />
+                          </div>
+                          <button
+                            type="button"
+                            className="portal-text-link"
+                            onClick={() => {
+                              setFilterDept(name);
+                              setFilterStatus('all');
+                              setSearchTerm('');
+                              setActiveView('registry');
+                            }}
+                          >
+                            View department staff <ArrowUpRight className="w-4 h-4" />
+                          </button>
+                        </article>
+                      );
+                    })}
+                </div>
+              ) : (
+                <div className="portal-panel"><div className="portal-empty-state"><Building2 className="w-8 h-8" /><strong>No departments available</strong><span>Department summaries will appear when staff records are available.</span></div></div>
+              )}
             </div>
           )}
 
           {activeView === 'audit' && (
-            <div className="max-w-4xl mx-auto space-y-4">
-              {auditLogs.map((log, i) => (
-                <div key={i} className={`p-5 rounded-2xl border ${cardClass} hover:scale-[1.01] transition-all`}>
-                  <div className="flex items-start justify-between">
-                    <div className="flex items-start gap-4">
-                      <div className={`p-2.5 rounded-xl ${
-                        log.action === 'Created' ? 'bg-emerald-500/10' :
-                        log.action === 'Updated' ? 'bg-blue-500/10' :
-                        'bg-red-500/10'
-                      }`}>
-                        {log.action === 'Created' && <Plus className="w-4 h-4 text-emerald-600" />}
-                        {log.action === 'Updated' && <Edit2 className="w-4 h-4 text-blue-600" />}
-                        {log.action === 'Deleted' && <Trash2 className="w-4 h-4 text-red-600" />}
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-3 mb-1">
-                          <span className={`font-bold ${
-                            log.action === 'Created' ? 'text-emerald-600' :
-                            log.action === 'Updated' ? 'text-blue-600' :
-                            'text-red-600'
-                          }`}>
-                            {log.action}
-                          </span>
-                        </div>
-                        <p className="text-sm opacity-80">{log.details}</p>
-                        <div className="flex items-center gap-3 mt-2 text-xs opacity-40">
-                          <div className="flex items-center gap-1">
-                            <Calendar className="w-3 h-3" />
-                            {new Date(log.timestamp).toLocaleDateString()}
-                          </div>
-                          <span>•</span>
-                          <div className="flex items-center gap-1">
-                            <UserCircle className="w-3 h-3" />
-                            {log.user}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                    <span className="text-xs opacity-40">
-                      {new Date(log.timestamp).toLocaleTimeString()}
-                    </span>
-                  </div>
+            <div className="portal-view-stack">
+              <div className="portal-page-heading">
+                <div>
+                  <span className="portal-overline">RECORD HISTORY</span>
+                  <h1>Audit Trail</h1>
+                  <p>Chronological activity recorded by the staff compliance portal.</p>
                 </div>
-              ))}
+                <span className="portal-heading-count">{auditLogs.length.toLocaleString('en-IN')} events</span>
+              </div>
+
+              <section className="portal-audit-panel">
+                <div className="portal-table-heading">
+                  <div>
+                    <h3>Recorded activity</h3>
+                    <p>Recent additions, updates and undertaking status changes.</p>
+                  </div>
+                  <span className="portal-table-live"><span /> Audit history</span>
+                </div>
+                {auditLogs.length ? (
+                  <div className="portal-audit-list">
+                    {auditLogs.map((log, i) => (
+                      <article className="portal-audit-row" key={log.id || i}>
+                        <span className={'portal-audit-icon ' + (log.action === 'Created' ? 'activity-created' : log.action === 'Deleted' ? 'activity-deleted' : 'activity-updated')}>
+                          {log.action === 'Created' ? <Plus className="w-4 h-4" /> : log.action === 'Deleted' ? <Trash2 className="w-4 h-4" /> : <Edit2 className="w-4 h-4" />}
+                        </span>
+                        <div className="portal-audit-content">
+                          <div className="portal-audit-title">
+                            <strong>{log.details || 'Staff record updated'}</strong>
+                            <span className={'portal-activity-tag ' + (log.action === 'Created' ? 'tag-created' : log.action === 'Deleted' ? 'tag-deleted' : 'tag-updated')}>{log.action || 'Updated'}</span>
+                          </div>
+                          <div className="portal-audit-meta">
+                            <span><UserCircle className="w-3.5 h-3.5" /> {log.user || 'Administrator'}</span>
+                            <span><Calendar className="w-3.5 h-3.5" /> {log.timestamp ? new Date(log.timestamp).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Date not available'}</span>
+                            <span><Clock className="w-3.5 h-3.5" /> {log.timestamp ? new Date(log.timestamp).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : ''}</span>
+                          </div>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="portal-empty-state">
+                    <ClipboardList className="w-8 h-8" />
+                    <strong>No audit events available</strong>
+                    <span>Changes to staff records will be listed here when recorded.</span>
+                  </div>
+                )}
+              </section>
             </div>
           )}
         </div>
       </main>
-
       {/* Enhanced Add/Edit Modal */}
       {isAddModalOpen && (
         <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-in fade-in duration-200">
