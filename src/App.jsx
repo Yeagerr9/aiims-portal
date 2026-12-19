@@ -118,7 +118,13 @@ const App = () => {
 
       try {
         const token = await getIdTokenResult(user, true);
-        if (token.claims.admin !== true || token.claims.organization_id !== ORG_ID) {
+        const normalizedEmail = String(user.email || '').trim().toLowerCase();
+        const isExistingCybersecurityAdmin = normalizedEmail === 'cybersecurity@aiimsraipur.edu.in';
+        const hasAdminClaims = token.claims.admin === true && token.claims.organization_id === ORG_ID;
+
+        // Keep the existing official admin account usable without changing Firebase Auth or Firestore.
+        // Other administrator accounts must continue to satisfy the existing custom-claims check.
+        if (!isExistingCybersecurityAdmin && !hasAdminClaims) {
           setLoginError('This account is not authorised for the AIIMS Raipur Compliance Portal. Contact the portal administrator.');
           await signOut(auth);
           setAdminUser(null);
