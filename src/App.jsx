@@ -18,7 +18,8 @@ import {
   Download, Upload, Users,
   FileText, Calendar, Mail, Phone, Award,
   Menu, PanelLeftClose, PanelLeftOpen, ShieldCheck, ChevronRight,
-  ArrowUpRight, UserPlus, AlertCircle, ClipboardList
+  ArrowUpRight, UserPlus, AlertCircle, ClipboardList,
+  Settings2, KeyRound, MonitorCog, BadgeCheck
 } from 'lucide-react';
 
 // --- Firebase Configuration ---
@@ -80,8 +81,17 @@ const StatCard = ({ icon, label, value, note, tone = 'blue' }) => {
 
 const App = () => {
   const [adminUser, setAdminUser] = useState(null); 
-  const [darkMode, setDarkMode] = useState(false); 
+  const [darkMode, setDarkMode] = useState(() => {
+    try {
+      return window.localStorage.getItem('aiims-portal-theme') === 'dark';
+    } catch {
+      return false;
+    }
+  });
   const [activeView, setActiveView] = useState('dashboard');
+  const [isSendingSettingsReset, setIsSendingSettingsReset] = useState(false);
+  const [settingsNotice, setSettingsNotice] = useState('');
+  const [settingsError, setSettingsError] = useState('');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [isLoadingData, setIsLoadingData] = useState(true);
@@ -109,6 +119,14 @@ const App = () => {
     position: '',
     undertakingReceived: false 
   });
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('aiims-portal-theme', darkMode ? 'dark' : 'light');
+    } catch (error) {
+      console.warn('Unable to persist portal appearance preference:', error);
+    }
+  }, [darkMode]);
 
   // Theme Constants
   const bgClass = darkMode ? "bg-slate-950 text-slate-100" : "bg-slate-50 text-slate-900";
@@ -296,6 +314,7 @@ const App = () => {
     registry: 'Staff Registry',
     departments: 'Departments',
     audit: 'Audit Trail',
+    settings: 'Administrator Settings',
   }[activeView] || 'Dashboard';
   const todayLabel = new Date().toLocaleDateString('en-IN', {
     day: '2-digit',
@@ -585,6 +604,24 @@ const App = () => {
     }
   };
 
+  const handleAdminPasswordReset = async () => {
+    const email = String(adminUser?.email || '').trim();
+    if (!email) return;
+
+    setSettingsNotice('');
+    setSettingsError('');
+    setIsSendingSettingsReset(true);
+    try {
+      await sendPasswordResetEmail(auth, email);
+      setSettingsNotice('Password reset email sent to ' + email + '. Please check the inbox and spam folder.');
+    } catch (error) {
+      console.error('Unable to send administrator password reset:', error);
+      setSettingsError('Unable to send the password reset email. ' + error.message);
+    } finally {
+      setIsSendingSettingsReset(false);
+    }
+  };
+
   if (!adminUser) {
     return (
       <div className="portal-login-bg relative overflow-hidden">
@@ -691,16 +728,28 @@ const App = () => {
           </div>
         </div>
 
-        <div className="portal-sidebar-account">
+        <button
+          type="button"
+          className="portal-sidebar-account"
+          onClick={() => {
+            setSettingsNotice('');
+            setSettingsError('');
+            setActiveView('settings');
+            setMobileNavOpen(false);
+          }}
+          aria-label="Open administrator settings"
+          title="Open administrator settings"
+        >
           <span className="portal-account-avatar">
             {String(adminUser.email || 'A').slice(0, 1).toUpperCase()}
           </span>
-          <div className="portal-account-copy">
+          <span className="portal-account-copy">
             <strong title={adminUser.email}>{adminUser.email}</strong>
-            <span>Portal administrator</span>
-          </div>
+            <span>Administrator · Account settings</span>
+          </span>
           <span className="portal-account-status" title="Signed in" />
-        </div>
+          <Settings2 className="portal-account-settings-icon w-4 h-4" aria-hidden="true" />
+        </button>
 
         <div className="portal-nav-caption">WORKSPACE</div>
         <nav className="portal-nav" aria-label="Main navigation">
@@ -709,6 +758,7 @@ const App = () => {
             { id: 'registry', icon: List, label: 'Staff Registry', badge: stats.total },
             { id: 'departments', icon: Building2, label: 'Departments', badge: Object.keys(stats.departments).length },
             { id: 'audit', icon: History, label: 'Audit Trail', badge: null },
+            { id: 'settings', icon: Settings2, label: 'Settings', badge: null },
           ].map((item) => (
             <button
               key={item.id}
@@ -1352,6 +1402,130 @@ const App = () => {
                   </div>
                 )}
               </section>
+            </div>
+          )}
+          {activeView === 'settings' && (
+            <div className="portal-view-stack">
+              <div className="portal-page-heading">
+                <div>
+                  <span className="portal-overline">ACCOUNT & PREFERENCES</span>
+                  <h1>Administrator Settings</h1>
+                  <p>Manage your portal account preferences and sign-in options.</p>
+                </div>
+                <span className="portal-heading-count"><ShieldCheck className="inline w-3.5 h-3.5 mr-1" /> Authorized session</span>
+              </div>
+
+              <div className="portal-settings-grid">
+                <section className="portal-settings-card">
+                  <div className="portal-settings-card-heading">
+                    <span className="portal-settings-icon"><UserCircle className="w-5 h-5" /></span>
+                    <div>
+                      <span className="portal-overline">SIGNED-IN PROFILE</span>
+                      <h3>Administrator account</h3>
+                      <p>Account currently authenticated with the portal.</p>
+                    </div>
+                  </div>
+                  <div className="portal-settings-profile">
+                    <span className="portal-settings-avatar">{String(adminUser.email || 'A').slice(0, 1).toUpperCase()}</span>
+                    <div>
+                      <strong>{adminUser.email}</strong>
+                      <span>AIIMS Raipur · Portal administrator</span>
+                    </div>
+                    <span className="portal-settings-active"><span /> Active</span>
+                  </div>
+                  <div className="portal-settings-detail-list">
+                    <div><span>Email address</span><strong>{adminUser.email || 'Not available'}</strong></div>
+                    <div><span>Email verification</span><strong className={adminUser.emailVerified ? 'settings-verified' : 'settings-unverified'}>
+                      {adminUser.emailVerified ? 'Verified' : 'Not marked as verified'}
+                    </strong></div>
+                    <div><span>Session status</span><strong className="settings-verified">Signed in</strong></div>
+                  </div>
+                </section>
+
+                <section className="portal-settings-card">
+                  <div className="portal-settings-card-heading">
+                    <span className="portal-settings-icon security"><KeyRound className="w-5 h-5" /></span>
+                    <div>
+                      <span className="portal-overline">SIGN-IN & SECURITY</span>
+                      <h3>Password management</h3>
+                      <p>Request a secure password reset link for your account.</p>
+                    </div>
+                  </div>
+                  <div className="portal-settings-info">
+                    <ShieldCheck className="w-5 h-5" />
+                    <p>The portal does not view or store your password. Password changes are completed through the official Firebase password-reset email.</p>
+                  </div>
+                  <button
+                    type="button"
+                    className="portal-button portal-button-primary portal-settings-reset"
+                    onClick={handleAdminPasswordReset}
+                    disabled={isSendingSettingsReset || !adminUser.email}
+                  >
+                    <KeyRound className="w-4 h-4" />
+                    {isSendingSettingsReset ? 'Sending reset email…' : 'Send password reset email'}
+                  </button>
+                  {settingsNotice && <p className="portal-settings-message success" role="status">{settingsNotice}</p>}
+                  {settingsError && <p className="portal-settings-message error" role="alert">{settingsError}</p>}
+                </section>
+
+                <section className="portal-settings-card">
+                  <div className="portal-settings-card-heading">
+                    <span className="portal-settings-icon appearance"><MonitorCog className="w-5 h-5" /></span>
+                    <div>
+                      <span className="portal-overline">DISPLAY PREFERENCES</span>
+                      <h3>Appearance</h3>
+                      <p>Choose the display mode for your portal workspace.</p>
+                    </div>
+                  </div>
+                  <div className="portal-settings-theme-row">
+                    <div className="portal-settings-theme-preview">
+                      <span className={darkMode ? 'theme-preview-dark' : 'theme-preview-light'}>
+                        <span />
+                        <i />
+                        <i />
+                        <i />
+                      </span>
+                    </div>
+                    <div className="portal-settings-theme-copy">
+                      <strong>{darkMode ? 'Dark appearance' : 'Light appearance'}</strong>
+                      <span>{darkMode ? 'A darker interface for low-light environments.' : 'A bright, high-contrast interface for everyday use.'}</span>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={darkMode}
+                      aria-label="Toggle dark appearance"
+                      className={'portal-theme-switch ' + (darkMode ? 'is-on' : '')}
+                      onClick={() => setDarkMode(!darkMode)}
+                    >
+                      <span />
+                    </button>
+                  </div>
+                  <p className="portal-settings-footnote">Your appearance preference is saved in this browser and will be restored on your next visit.</p>
+                </section>
+
+                <section className="portal-settings-card">
+                  <div className="portal-settings-card-heading">
+                    <span className="portal-settings-icon portal"><BadgeCheck className="w-5 h-5" /></span>
+                    <div>
+                      <span className="portal-overline">PORTAL INFORMATION</span>
+                      <h3>Institutional workspace</h3>
+                      <p>Application and access information.</p>
+                    </div>
+                  </div>
+                  <div className="portal-settings-detail-list">
+                    <div><span>Portal</span><strong>AIIMS Raipur Staff Compliance Portal</strong></div>
+                    <div><span>Access level</span><strong>Administrator</strong></div>
+                    <div><span>Data connection</span><strong>Live portal records</strong></div>
+                  </div>
+                  <div className="portal-settings-shortcut">
+                    <span>Need to review staff compliance?</span>
+                    <button type="button" className="portal-text-link" onClick={() => setActiveView('registry')}>
+                      Open Staff Registry <ArrowUpRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </section>
+              </div>
             </div>
           )}
         </div>
