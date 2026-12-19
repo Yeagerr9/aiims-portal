@@ -18,7 +18,7 @@ import {
   Download, Upload, Users,
   FileText, Calendar, Mail, Phone, Award,
   Menu, PanelLeftClose, PanelLeftOpen, ShieldCheck, ChevronRight,
-  ArrowUpRight, UserPlus, AlertCircle
+  ArrowUpRight, UserPlus, AlertCircle, ClipboardList
 } from 'lucide-react';
 
 // --- Firebase Configuration ---
