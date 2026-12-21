@@ -75,12 +75,20 @@ The GitHub Actions validation workflow runs `npm ci`, reports npm audit findings
 
 ## Deployment
 
-Pull requests deploy to a Firebase Hosting preview. Merging to `main` does **not** automatically publish to the live Hosting site. Live release is a separate, manually dispatched GitHub Actions workflow and is restricted to the `main` branch. The workflow requires the exact confirmation value `DEPLOY` and uses the GitHub `production` environment; configure required reviewers for that environment in repository settings where available.
+A push to `main` runs validation and the production release workflow. The release workflow first applies the repository-managed **Cloud Storage rules only** and the bucket CORS configuration, then runs lint/build and publishes Firebase Hosting.
 
-Before a live release, an authorized operator must:
-1. Assign the required Firebase custom claims to approved administrator accounts using the Firebase Admin SDK.
-2. Review the actual production Firestore data paths and deploy `firestore.rules`.
-3. Test permitted access with an approved administrator and denied access with a non-admin account.
-4. Confirm recovery/backup arrangements and obtain the required institutional release approval.
+The production workflow does **not** deploy Firestore rules or change Firebase Authentication provider settings. Existing Firestore rules and staff records remain untouched.
 
-The Hosting deployment workflow does not deploy Firestore rules or provision custom claims. Do not run the live deployment until these checks are complete.
+Before employee uploads can work, the Firebase project must have the Cloud Storage bucket `aiims-compliance-portal.firebasestorage.app`, a Blaze billing plan, and a release service account with the required Storage/rules and bucket CORS permissions. The release stops before Hosting if these Storage controls cannot be applied.
+
+Employee name, employee ID and department are submitted declarations, not proof of employment. The administrator must compare the institutional email and employee ID against approved staff/HR records before accepting a document.
+
+## Employee undertaking submissions
+
+The employee-facing page is available at `/submit-undertaking`. Employees register or sign in with an `@aiimsraipur.edu.in` account, verify that email, enter their name/employee ID/department, and upload a signed PDF, JPG or PNG document (maximum 10 MB).
+
+Files are stored under `undertaking-submissions/{firebase-auth-uid}/` in Cloud Storage. Objects are private: employees can access only their own files, and the authorised administrator can review all submissions from the administrator dashboard's **Submissions** section. Document preview uses authenticated SDK reads; public download URLs are not generated.
+
+`storage.rules` is separate from `firestore.rules`. The employee flow does not read or write Firestore. Existing Firestore collections, staff records and `firestore.rules` are unchanged. Storage objects cannot be deleted by clients; retention and disposal must follow an institutionally approved records policy.
+
+Cloud Storage for Firebase requires the project to be on the pay-as-you-go Blaze plan. Review billing, budgets, storage/download costs, retention, privacy notices and institutional approval before accepting real employee records. The workflow requires bucket CORS configuration for the two Firebase Hosting origins so authenticated direct-file preview can work.
