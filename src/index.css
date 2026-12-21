@@ -903,3 +903,117 @@ button:disabled { cursor: not-allowed; opacity: .6; }
 @media (prefers-reduced-motion: reduce) {
   .portal-font-option { transition: none !important; }
 }
+
+
+/* Employee-facing undertaking portal */
+.employee-portal-page{min-height:100vh;display:flex;flex-direction:column;color:#183c5c;background:#f3f6fa}
+.employee-portal-header{height:78px;display:flex;align-items:center;justify-content:space-between;gap:18px;padding:0 clamp(18px,5vw,72px);border-bottom:1px solid #e3eaf1;background:#fff}
+.employee-brand{display:inline-flex;align-items:center;gap:11px;color:inherit;text-decoration:none}
+.employee-brand-logo{width:42px;height:42px;display:grid;place-items:center;border:1px solid #e2eaf1;border-radius:11px;background:#fff}
+.employee-brand-logo img{width:34px;height:34px;object-fit:contain}
+.employee-brand>span:last-child{display:flex;flex-direction:column;gap:3px}
+.employee-brand strong{color:#173e60;font:800 14px 'Manrope',sans-serif}
+.employee-brand small{color:#8a9bad;font-size:10px}
+.employee-admin-link{display:inline-flex;align-items:center;gap:5px;color:#52728d;font-size:10px;font-weight:700;text-decoration:none}
+.employee-admin-link:hover{color:#1769aa}
+.employee-portal-main{width:min(100% - 32px,900px);margin:0 auto;padding:32px 0 50px;flex:1}
+.employee-hero{padding:29px 32px;border-radius:17px;color:#fff;background:linear-gradient(112deg,#103b62,#155b88 58%,#167a91);box-shadow:0 12px 30px #123b5d17}
+.employee-hero-kicker{display:inline-flex;align-items:center;gap:7px;color:#c3dfef;font-size:10px;font-weight:800;letter-spacing:.14em}
+.employee-hero h1{margin:12px 0 7px;color:#fff;font:800 clamp(25px,4vw,34px)/1.13 'Manrope',sans-serif;letter-spacing:-.04em}
+.employee-hero p{max-width:620px;margin:0;color:#d0e3ef;font-size:12px;line-height:1.7}
+.employee-panel{margin-top:18px;padding:25px;border:1px solid #e1e9f0;border-radius:15px;background:#fff;box-shadow:0 5px 18px #183e5d08}
+.employee-panel-heading{display:flex;align-items:flex-start;gap:13px;padding-bottom:18px;border-bottom:1px solid #edf1f5}
+.employee-panel-icon{width:40px;height:40px;flex:0 0 40px;display:grid;place-items:center;border-radius:11px;color:#2876ad;background:#eaf4fc}
+.employee-panel-icon.upload{color:#16856d;background:#e9f7f1}
+.employee-panel-heading>div{min-width:0}
+.employee-overline{color:#7990a6;font-size:10px;font-weight:800;letter-spacing:.15em}
+.employee-panel-heading h2{margin:4px 0;color:#244866;font:800 16px 'Manrope',sans-serif;overflow-wrap:anywhere}
+.employee-panel-heading p{margin:0;color:#899aaa;font-size:10px;line-height:1.6}
+.employee-auth-tabs{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:18px 0;padding:4px;border-radius:10px;background:#f2f6f9}
+.employee-auth-tabs button{min-height:36px;border:1px solid transparent;border-radius:8px;color:#6f8498;background:transparent;font-size:10px;font-weight:800}
+.employee-auth-tabs button.selected{border-color:#dfe8ef;color:#235d87;background:#fff;box-shadow:0 2px 7px #173b5b0c}
+.employee-form{display:flex;flex-direction:column;gap:14px;margin-top:18px}
+.employee-form label{min-width:0;display:flex;flex-direction:column;gap:6px}
+.employee-form label>span{color:#526b81;font-size:10px;font-weight:700}
+.employee-form label>small{color:#97a5b2;font-size:9px}
+.employee-form input:not([type=checkbox]):not([type=file]){width:100%;min-height:42px;padding:10px 12px;border:1px solid #dce6ef;border-radius:9px;outline:none;color:#294d69;background:#fff;font-size:11px}
+.employee-form input:focus{border-color:#6da9d4;box-shadow:0 0 0 3px #dceefa}
+.employee-form-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.employee-primary-button,.employee-secondary-button{min-height:40px;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:10px 14px;border:1px solid transparent;border-radius:9px;font-size:10px;font-weight:800;transition:transform .16s ease,box-shadow .16s ease,background .16s ease}
+.employee-primary-button{color:#fff;background:#1769aa;box-shadow:0 4px 12px #1769aa25}
+.employee-primary-button:hover{background:#10578e;transform:translateY(-1px);box-shadow:0 0 0 3px #6eb6e527,0 8px 18px #1b6da51e}
+.employee-primary-button:disabled{opacity:.55;cursor:not-allowed}
+.employee-secondary-button{color:#365a78;border-color:#dce7f0;background:#f7fafc}
+.employee-secondary-button:hover{border-color:#b8d4e8;background:#eff7fc}
+.employee-muted-link{margin-top:14px;padding:0;border:0;color:#1769aa;background:transparent;font-size:10px;font-weight:700}
+.employee-privacy-note{display:flex;align-items:flex-start;gap:8px;margin-top:20px;padding:12px;border:1px solid #e1edf5;border-radius:9px;color:#678197;background:#f5faff;font-size:9px;line-height:1.6}
+.employee-privacy-note svg{flex:0 0 auto;color:#3285b5}
+.employee-account-panel{padding:18px 21px}
+.employee-account-panel .employee-panel-heading{align-items:center;padding:0;border:0}
+.employee-account-panel .employee-panel-heading>div{flex:1}
+.employee-signout{flex:0 0 auto;display:inline-flex;align-items:center;gap:6px;padding:8px 10px;border:1px solid #f1dede;border-radius:8px;color:#a64c4c;background:#fff7f7;font-size:9px;font-weight:700}
+.employee-verification-card{display:flex;align-items:flex-start;gap:15px;margin-top:18px;padding:23px;border:1px solid #f0dfbd;border-radius:14px;background:#fffaf0}
+.employee-verification-icon{width:43px;height:43px;flex:0 0 43px;display:grid;place-items:center;border-radius:12px;color:#a8741b;background:#fff0d5}
+.employee-verification-card h2{margin:0 0 6px;color:#674d26;font:800 16px 'Manrope',sans-serif}
+.employee-verification-card p{margin:0;color:#927f60;font-size:10px;line-height:1.65;overflow-wrap:anywhere}
+.employee-verification-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:15px}
+.employee-file-drop{position:relative;border:1px dashed #9fc1dc;border-radius:12px;background:#f7fbfe}
+.employee-file-drop input{position:absolute;width:1px;height:1px;overflow:hidden;opacity:0}
+.employee-file-drop label{min-height:150px;display:flex;align-items:center;justify-content:center;gap:8px;padding:18px;color:#2c79aa;text-align:center;cursor:pointer}
+.employee-file-drop label strong{max-width:100%;overflow-wrap:anywhere;color:#365b78;font-size:11px}
+.employee-file-drop label span{color:#91a3b3;font-size:9px}
+.employee-file-drop label em{margin-top:3px;padding:7px 11px;border:1px solid #d2e4f1;border-radius:8px;color:#286f9f;background:#fff;font-size:9px;font-style:normal;font-weight:800}
+.employee-file-drop label:hover{background:#f0f8fd}
+.employee-consent{display:flex!important;flex-direction:row!important;align-items:flex-start;gap:9px!important;padding:12px;border:1px solid #e7edf2;border-radius:9px;background:#fbfcfd}
+.employee-consent input{flex:0 0 auto;margin-top:2px;accent-color:#1769aa}
+.employee-consent span{color:#6f8294!important;font-size:9px!important;font-weight:500!important;line-height:1.6}
+.employee-upload-progress{display:flex;flex-direction:column;gap:7px}
+.employee-upload-progress>div:first-child{display:flex;justify-content:space-between;color:#72869a;font-size:9px}
+.employee-progress-track{height:7px;overflow:hidden;border-radius:12px;background:#e8eff4}
+.employee-progress-track span{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#1b79b6,#2eaa94);transition:width .2s ease}
+.employee-history-heading{align-items:center;justify-content:space-between}
+.employee-history-empty{min-height:100px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:7px;color:#91a2b1;font-size:10px;text-align:center}
+.employee-submission-list{display:flex;flex-direction:column}
+.employee-submission-row{display:flex;align-items:center;gap:12px;padding:14px 0;border-top:1px solid #edf1f5}
+.employee-submission-row:first-child{border-top:0}
+.employee-file-icon{width:36px;height:36px;flex:0 0 36px;display:grid;place-items:center;border-radius:10px;color:#2876ad;background:#eaf4fc}
+.employee-submission-info{min-width:0;flex:1;display:flex;flex-direction:column;gap:4px}
+.employee-submission-info strong{color:#36546d;font-size:10px}
+.employee-submission-info span,.employee-submission-info small{color:#94a3b0;font-size:8px;overflow-wrap:anywhere}
+.employee-status-pill{display:inline-flex;align-items:center;padding:5px 8px;border-radius:20px;color:#a8731e;background:#fff4df;font-size:8px;font-weight:800;white-space:nowrap}
+.employee-status-pill.status-accepted{color:#167b63;background:#e8f7f0}
+.employee-status-pill.status-rejected{color:#ad4545;background:#fff0ef}
+.employee-status-pill.status-submitted{color:#9b6b1f;background:#fff4df}
+.employee-feedback{margin:13px 0 0;padding:11px 13px;border-radius:9px;font-size:9px;line-height:1.65;overflow-wrap:anywhere}
+.employee-feedback.success{color:#16775f;background:#eaf7f1}
+.employee-feedback.error{color:#ae4242;background:#fff0ef}
+.employee-entry-link{display:flex;justify-content:center;align-items:center;gap:7px;margin-top:18px;padding-top:16px;border-top:1px solid #edf1f5;color:#8a9aaa;font-size:9px}
+.employee-entry-link a{display:inline-flex;align-items:center;gap:4px;color:#1769aa;font-weight:800;text-decoration:none}
+.employee-portal-footer{padding:18px 16px;border-top:1px solid #e3eaf1;color:#8b9bac;background:#fff;text-align:center;font-size:9px}
+.portal-submission-review-note{display:flex;align-items:flex-start;gap:11px;padding:14px 16px;border:1px solid #dcebf5;border-radius:11px;color:#2874a5;background:#f3f9fd}
+.portal-submission-review-note>svg{flex:0 0 auto}
+.portal-submission-review-note>div{display:flex;flex-direction:column;gap:4px}
+.portal-submission-review-note strong{color:#315e7d;font-size:10px}
+.portal-submission-review-note span{color:#718ba0;font-size:9px;line-height:1.6}
+.portal-registry-match,.portal-registry-unmatched{display:inline-flex;align-items:center;gap:5px;font-size:8px;font-weight:800;white-space:nowrap}
+.portal-registry-match{color:#168268}
+.portal-registry-unmatched{color:#b17826}
+.portal-review-remark{display:block;max-width:180px;margin-top:5px;color:#8b9baa;font-size:8px;line-height:1.45}
+.portal-row-action.approve{color:#168268}
+.portal-row-action.approve:hover{border-color:#d6eee5;background:#effaf5}
+.portal-submission-actions .portal-row-action:disabled{opacity:.4;cursor:not-allowed}
+@media(max-width:640px){
+  .employee-portal-header{height:67px;padding:0 14px}
+  .employee-admin-link{font-size:8px}
+  .employee-portal-main{width:min(100% - 22px,900px);padding-top:16px}
+  .employee-hero{padding:22px 19px}
+  .employee-panel{padding:18px}
+  .employee-form-two{grid-template-columns:1fr}
+  .employee-verification-card{padding:17px;flex-direction:column}
+  .employee-verification-actions{flex-direction:column;align-items:stretch}
+  .employee-account-panel .employee-panel-heading{flex-wrap:wrap}
+  .employee-signout{margin-left:53px}
+  .employee-history-heading{align-items:flex-start;flex-direction:column}
+  .employee-submission-row{align-items:flex-start;flex-wrap:wrap}
+  .employee-status-pill{margin-left:48px}
+}
