@@ -668,6 +668,340 @@ const App = () => {
     }
   };
 
+  const handleEmployeeRegister = async (event) => {
+    event.preventDefault();
+    setEmployeeError('');
+    setEmployeeNotice('');
+    const email = String(employeeEmail || '').trim().toLowerCase();
+
+    if (!email.endsWith('@' + AIIMS_EMAIL_DOMAIN)) {
+      setEmployeeError('Please register using your official @aiimsraipur.edu.in email address.');
+      return;
+    }
+    if (!employeeName.trim() || !employeeId.trim() || !employeeDepartment.trim()) {
+      setEmployeeError('Please complete your name, employee ID and department.');
+      return;
+    }
+    if (employeePassword.length < 8) {
+      setEmployeeError('Please use a password containing at least 8 characters.');
+      return;
+    }
+
+    setEmployeeAuthBusy(true);
+    try {
+      const credential = await createUserWithEmailAndPassword(auth, email, employeePassword);
+      setEmployeeUser(credential.user);
+      await sendEmailVerification(credential.user);
+      setEmployeeNotice('Your account has been created. A verification link has been sent to ' + email + '. Verify your email, then return here and refresh verification status.');
+    } catch (error) {
+      console.error('Employee registration failed:', error);
+      setEmployeeError('Unable to create your account. ' + error.message);
+    } finally {
+      setEmployeeAuthBusy(false);
+    }
+  };
+
+  const handleEmployeeLogin = async (event) => {
+    event.preventDefault();
+    setEmployeeError('');
+    setEmployeeNotice('');
+    const email = String(employeeEmail || '').trim().toLowerCase();
+    if (!email.endsWith('@' + AIIMS_EMAIL_DOMAIN)) {
+      setEmployeeError('Please use your official @aiimsraipur.edu.in email address.');
+      return;
+    }
+
+    setEmployeeAuthBusy(true);
+    try {
+      const credential = await signInWithEmailAndPassword(auth, email, employeePassword);
+      setEmployeeUser(credential.user);
+      if (!credential.user.emailVerified) {
+        setEmployeeNotice('Your email address is not yet verified. Please use the verification email sent to your institutional inbox.');
+      }
+    } catch (error) {
+      console.error('Employee sign-in failed:', error);
+      setEmployeeError('Unable to sign in. ' + error.message);
+    } finally {
+      setEmployeeAuthBusy(false);
+    }
+  };
+
+  const handleEmployeeResendVerification = async () => {
+    if (!employeeUser) return;
+    setEmployeeError('');
+    setEmployeeNotice('');
+    try {
+      await sendEmailVerification(employeeUser);
+      setEmployeeNotice('A new verification email has been sent to ' + employeeUser.email + '.');
+    } catch (error) {
+      setEmployeeError('Unable to send verification email. ' + error.message);
+    }
+  };
+
+  const handleEmployeeRefreshVerification = async () => {
+    if (!employeeUser) return;
+    setEmployeeError('');
+    setEmployeeNotice('');
+    try {
+      await reload(employeeUser);
+      const refreshedUser = auth.currentUser;
+      setEmployeeUser(refreshedUser);
+      if (refreshedUser?.emailVerified) {
+        setEmployeeNotice('Email verified successfully. You can now submit your undertaking.');
+        setEmployeeUploadRefresh((value) => value + 1);
+      } else {
+        setEmployeeNotice('Verification is not detected yet. Open the link in your institutional email, then try again.');
+      }
+    } catch (error) {
+      setEmployeeError('Unable to refresh email verification status. ' + error.message);
+    }
+  };
+
+  const handleEmployeePasswordReset = async () => {
+    const email = String(employeeEmail || employeeUser?.email || '').trim().toLowerCase();
+    if (!email.endsWith('@' + AIIMS_EMAIL_DOMAIN)) {
+      setEmployeeError('Enter your institutional email address first.');
+      return;
+    }
+    setEmployeeError('');
+    setEmployeeNotice('');
+    try {
+      await sendPasswordResetEmail(auth, email);
+      setEmployeeNotice('Password reset email sent to ' + email + '.');
+    } catch (error) {
+      setEmployeeError('Unable to send password reset email. ' + error.message);
+    }
+  };
+
+  useEffect(() => {
+    if (!isEmployeeRoute || !activeEmployeeUser || !activeEmployeeUser.emailVerified) {
+      setEmployeeUploads([]);
+      return undefined;
+    }
+    let cancelled = false;
+    const loadEmployeeUploads = async () => {
+      setEmployeeUploadsLoading(true);
+      try {
+        const folder = storageRef(storage, 'undertaking-submissions/' + activeEmployeeUser.uid);
+        const result = await listAll(folder);
+        const metadata = await Promise.all(result.items.map((item) => getMetadata(item)));
+        const items = metadata.map((item) => ({
+          fullPath: item.fullPath,
+          name: item.name,
+          size: item.size,
+          contentType: item.contentType,
+          timeCreated: item.timeCreated,
+          customMetadata: item.customMetadata || {},
+        })).sort((a, b) => new Date(b.timeCreated) - new Date(a.timeCreated));
+        if (!cancelled) setEmployeeUploads(items);
+      } catch (error) {
+        console.error('Unable to load employee submissions:', error);
+        if (!cancelled) setEmployeeError('Unable to load your previous submissions. ' + error.message);
+      } finally {
+        if (!cancelled) setEmployeeUploadsLoading(false);
+      }
+    };
+    loadEmployeeUploads();
+    return () => { cancelled = true; };
+  }, [isEmployeeRoute, activeEmployeeUser?.uid, activeEmployeeUser?.emailVerified, employeeUploadRefresh]);
+
+  const handleEmployeeUpload = async (event) => {
+    event.preventDefault();
+    setEmployeeError('');
+    setEmployeeNotice('');
+
+    if (!activeEmployeeUser || !activeEmployeeUser.emailVerified || !employeeEmailIsInstitutional) {
+      setEmployeeError('Verify your official institutional email before submitting a document.');
+      return;
+    }
+    if (!employeeName.trim() || !employeeId.trim() || !employeeDepartment.trim()) {
+      setEmployeeError('Please complete your name, employee ID and department.');
+      return;
+    }
+    if (!employeeFile) {
+      setEmployeeError('Please choose your signed undertaking document.');
+      return;
+    }
+    if (!employeeConsent) {
+      setEmployeeError('Please confirm the declaration before submission.');
+      return;
+    }
+
+    const permittedTypes = ['application/pdf', 'image/jpeg', 'image/png'];
+    if (!permittedTypes.includes(employeeFile.type)) {
+      setEmployeeError('Only PDF, JPG or PNG documents are accepted.');
+      return;
+    }
+    if (employeeFile.size > 10 * 1024 * 1024) {
+      setEmployeeError('The file exceeds the 10 MB upload limit.');
+      return;
+    }
+
+    const safeName = employeeFile.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-100);
+    const objectName = Date.now() + '_' + safeName;
+    const path = 'undertaking-submissions/' + activeEmployeeUser.uid + '/' + objectName;
+    const fileRef = storageRef(storage, path);
+    const uploadMetadata = {
+      contentType: employeeFile.type,
+      customMetadata: {
+        ownerUid: activeEmployeeUser.uid,
+        employeeEmail: String(activeEmployeeUser.email || '').trim().toLowerCase(),
+        employeeName: employeeName.trim().slice(0, 120),
+        employeeId: employeeId.trim().slice(0, 50),
+        department: employeeDepartment.trim().slice(0, 100),
+        status: 'Submitted',
+        submittedAt: new Date().toISOString(),
+      },
+    };
+
+    setEmployeeUploadBusy(true);
+    setEmployeeUploadProgress(0);
+    try {
+      const task = uploadBytesResumable(fileRef, employeeFile, uploadMetadata);
+      const snapshot = await new Promise((resolve, reject) => {
+        task.on('state_changed',
+          (progressSnapshot) => {
+            const percent = Math.round((progressSnapshot.bytesTransferred / Math.max(progressSnapshot.totalBytes, 1)) * 100);
+            setEmployeeUploadProgress(percent);
+          },
+          reject,
+          () => resolve(task.snapshot)
+        );
+      });
+      const uploadedMetadata = await getMetadata(snapshot.ref);
+      setEmployeeUploads((previous) => [{
+        fullPath: uploadedMetadata.fullPath,
+        name: uploadedMetadata.name,
+        size: uploadedMetadata.size,
+        contentType: uploadedMetadata.contentType,
+        timeCreated: uploadedMetadata.timeCreated,
+        customMetadata: uploadedMetadata.customMetadata || {},
+      }, ...previous]);
+      setEmployeeFile(null);
+      setEmployeeConsent(false);
+      const input = document.getElementById('employee-undertaking-file');
+      if (input) input.value = '';
+      setEmployeeNotice('Your undertaking has been uploaded successfully and is awaiting verification by the authorised administrator.');
+      setEmployeeUploadRefresh((value) => value + 1);
+    } catch (error) {
+      console.error('Undertaking upload failed:', error);
+      setEmployeeError('Upload failed. Please check your connection and try again. ' + error.message);
+    } finally {
+      setEmployeeUploadBusy(false);
+      setEmployeeUploadProgress(0);
+    }
+  };
+
+  useEffect(() => {
+    if (!adminUser || activeView !== 'submissions') return undefined;
+    let cancelled = false;
+    const loadAllSubmissions = async () => {
+      setDocumentSubmissionsLoading(true);
+      setDocumentSubmissionsError('');
+      try {
+        const root = storageRef(storage, 'undertaking-submissions');
+        const folders = await listAll(root);
+        const fileGroups = await Promise.all(folders.prefixes.map(async (folder) => listAll(folder)));
+        const allFiles = fileGroups.flatMap((group) => group.items);
+        const metadata = await Promise.all(allFiles.map((item) => getMetadata(item)));
+        const rows = metadata.map((item) => {
+          const custom = item.customMetadata || {};
+          const matchingStaff = employees.find((person) =>
+            String(person.email || '').trim().toLowerCase() === String(custom.employeeEmail || '').trim().toLowerCase()
+          );
+          return {
+            fullPath: item.fullPath,
+            name: item.name,
+            size: item.size,
+            contentType: item.contentType,
+            timeCreated: item.timeCreated,
+            customMetadata: custom,
+            matchingStaff,
+          };
+        }).sort((a, b) => new Date(b.timeCreated) - new Date(a.timeCreated));
+        if (!cancelled) setDocumentSubmissions(rows);
+      } catch (error) {
+        console.error('Unable to load undertaking submissions:', error);
+        if (!cancelled) {
+          setDocumentSubmissionsError('Unable to load document submissions. ' + error.message);
+          setDocumentSubmissions([]);
+        }
+      } finally {
+        if (!cancelled) setDocumentSubmissionsLoading(false);
+      }
+    };
+    loadAllSubmissions();
+    return () => { cancelled = true; };
+  }, [adminUser, activeView, employees, documentSubmissionRefresh]);
+
+  const handleAdminPreviewSubmission = async (submission) => {
+    const previewWindow = window.open('about:blank', '_blank');
+    if (previewWindow) previewWindow.opener = null;
+    try {
+      const blob = await getBlob(storageRef(storage, submission.fullPath));
+      const url = URL.createObjectURL(blob);
+      if (previewWindow) {
+        previewWindow.location.href = url;
+      } else {
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = submission.name;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+      }
+      window.setTimeout(() => URL.revokeObjectURL(url), 120000);
+    } catch (error) {
+      if (previewWindow) previewWindow.close();
+      console.error('Unable to open undertaking document:', error);
+      setDocumentSubmissionsError('Unable to open this document. ' + error.message);
+    }
+  };
+
+  const handleAdminReviewSubmission = async (submission, nextStatus) => {
+    const defaultRemark = nextStatus === 'Accepted' ? 'Document verified and accepted.' : '';
+    const remark = window.prompt(
+      nextStatus === 'Accepted'
+        ? 'Optional verification remark:'
+        : 'Enter the reason for requesting a corrected undertaking:',
+      defaultRemark
+    );
+    if (remark === null) return;
+    if (nextStatus === 'Rejected' && !remark.trim()) {
+      window.alert('A reason is required when requesting a corrected document.');
+      return;
+    }
+
+    setSubmissionReviewBusy(submission.fullPath);
+    setDocumentSubmissionsError('');
+    try {
+      const fileRef = storageRef(storage, submission.fullPath);
+      const current = await getMetadata(fileRef);
+      await updateMetadata(fileRef, {
+        customMetadata: {
+          ...(current.customMetadata || {}),
+          status: nextStatus,
+          adminRemark: remark.trim().slice(0, 500),
+          reviewedAt: new Date().toISOString(),
+          reviewedBy: adminUser.email,
+        },
+      });
+      setDocumentSubmissionRefresh((value) => value + 1);
+    } catch (error) {
+      console.error('Unable to update undertaking review status:', error);
+      setDocumentSubmissionsError('Unable to update the review status. ' + error.message);
+    } finally {
+      setSubmissionReviewBusy('');
+    }
+  };
+
+  const handleSignOut = async () => {
+    await signOut(auth);
+    setEmployeeUser(null);
+    setAdminUser(null);
+    window.location.assign(isEmployeeRoute ? '/submit-undertaking' : '/');
+  };
+
   const handleAdminPasswordReset = async () => {
     const email = String(adminUser?.email || '').trim();
     if (!email) return;
