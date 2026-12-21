@@ -7,6 +7,7 @@ An administrative portal for maintaining staff undertaking records, departmental
 - React 19 and Vite
 - Firebase Authentication with institutional administrator claims
 - Cloud Firestore with repository-managed security rules
+- Self-hosted Node.js undertaking API with private server-side file storage
 - Browser-native CSV import/export (no spreadsheet parser dependency)
 
 ## Local development
@@ -75,11 +76,9 @@ The GitHub Actions validation workflow runs `npm ci`, reports npm audit findings
 
 ## Deployment
 
-A push to `main` runs validation and the production release workflow. The release workflow first applies the repository-managed **Cloud Storage rules only** and the bucket CORS configuration, then runs lint/build and publishes Firebase Hosting.
+A push to `main` runs validation and publishes the website to Firebase Hosting. The release workflow does not configure or deploy Firebase Cloud Storage, Firestore rules, or Firebase Authentication settings. It therefore does not require a Firebase Blaze upgrade.
 
-The production workflow does **not** deploy Firestore rules or change Firebase Authentication provider settings. Existing Firestore rules and staff records remain untouched.
-
-Before employee uploads can work, the Firebase project must have the Cloud Storage bucket `aiims-compliance-portal.firebasestorage.app`, a Blaze billing plan, and a release service account with the required Storage/rules and bucket CORS permissions. The release stops before Hosting if these Storage controls cannot be applied.
+The production workflow leaves existing Firestore rules and staff records untouched. It also does not create or provision the private server, storage volume, DNS record, TLS certificate, reverse proxy, or firewall rules.
 
 Employee name, employee ID and department are submitted declarations, not proof of employment. The administrator must compare the institutional email and employee ID against approved staff/HR records before accepting a document.
 
@@ -87,8 +86,14 @@ Employee name, employee ID and department are submitted declarations, not proof 
 
 The employee-facing page is available at `/submit-undertaking`. Employees register or sign in with an `@aiimsraipur.edu.in` account, verify that email, enter their name/employee ID/department, and upload a signed PDF, JPG or PNG document (maximum 10 MB).
 
-Files are stored under `undertaking-submissions/{firebase-auth-uid}/` in Cloud Storage. Objects are private: employees can access only their own files, and the authorised administrator can review all submissions from the administrator dashboard's **Submissions** section. Document preview uses authenticated SDK reads; public download URLs are not generated.
+Undertaking documents are sent to a separately hosted Node.js API in the institutionally approved server environment. The API verifies Firebase ID token signatures and claims, checks the verified institutional email domain, validates file signatures and size, and stores files under a private server-side data directory outside the website's public web root. Employees can list and preview only their own documents. The authorised administrator can list and review submissions through the portal. Review events are written to a hash-linked JSONL audit file.
 
-`storage.rules` is separate from `firestore.rules`. The employee flow does not read or write Firestore. Existing Firestore collections, staff records and `firestore.rules` are unchanged. Storage objects cannot be deleted by clients; retention and disposal must follow an institutionally approved records policy.
+The employee API does not read or write Firestore. Existing Firestore collections, staff records and `firestore.rules` are unchanged. The server does not expose a public file URL and does not provide a client delete endpoint.
 
-Cloud Storage for Firebase requires the project to be on the pay-as-you-go Blaze plan. Review billing, budgets, storage/download costs, retention, privacy notices and institutional approval before accepting real employee records. The workflow requires bucket CORS configuration for the two Firebase Hosting origins so authenticated direct-file preview can work.
+### Server setup and production readiness
+
+See [server/README.md](server/README.md) for Node.js API setup, environment variables, HTTPS reverse-proxy configuration, access-control checks, and deployment steps.
+
+Configure the GitHub Actions repository variable `VITE_SUBMISSIONS_API_BASE` with the HTTPS origin of the approved private API server. When this value is absent, the website intentionally disables online uploads and displays a notice; it does not fall back to Firebase Storage.
+
+Before accepting real employee documents, AIIMS must approve the hosting server, private storage volume, access model, retention period, encryption, backups and restore procedures, monitoring, TLS configuration, firewall access, and incident-response arrangements. Employee-declared name, employee ID and department are not proof of employment; administrators must validate them against approved HR/staff records.
