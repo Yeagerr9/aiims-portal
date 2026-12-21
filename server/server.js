@@ -79,7 +79,11 @@ function decodeHeader(value, label, maxLength) {
     throw new HttpError(400, label + ' is invalid.');
   }
   decoded = decoded.trim();
-  if (!decoded || decoded.length > maxLength || /[\u0000-\u001f\u007f]/.test(decoded)) {
+  const containsControlCharacter = Array.from(decoded).some((character) => {
+    const code = character.charCodeAt(0);
+    return code < 32 || code === 127;
+  });
+  if (!decoded || decoded.length > maxLength || containsControlCharacter) {
     throw new HttpError(400, label + ' is invalid.');
   }
   return decoded;
@@ -216,11 +220,12 @@ function safeOriginalFilename(value) {
   const lastSegment = String(value || 'undertaking')
     .replace(/\\/g, '/')
     .split('/')
-    .pop()
-    .replace(/[\u0000-\u001f\u007f]/g, '')
-    .trim()
-    .slice(0, 160);
-  return lastSegment || 'undertaking';
+    .pop();
+  const cleaned = Array.from(lastSegment).filter((character) => {
+    const code = character.charCodeAt(0);
+    return code >= 32 && code !== 127;
+  }).join('').trim().slice(0, 160);
+  return cleaned || 'undertaking';
 }
 
 function safeDownloadFilename(value) {
