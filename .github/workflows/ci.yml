@@ -50,6 +50,8 @@ jobs:
           NODE
       - name: Run ESLint
         run: npm run lint
+      - name: Check self-hosted API syntax
+        run: node --check server/server.js
       - name: Build production bundle
         run: npm run build
       - name: Upload reviewed dependency lockfile and audit report
