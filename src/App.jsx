@@ -1258,6 +1258,10 @@ const App = () => {
             {passwordResetMessage && <p className="text-sm text-emerald-500">{passwordResetMessage}</p>}
           </form>
 
+          <div className="employee-entry-link">
+            <span>Employee?</span>
+            <a href="/submit-undertaking">Submit your undertaking document <ArrowUpRight className="w-3.5 h-3.5" /></a>
+          </div>
           <div className="mt-6 text-center text-xs opacity-40">
             <p>© 2026 AIIMS Raipur. All rights reserved.</p>
           </div>
@@ -1328,6 +1332,7 @@ const App = () => {
             { id: 'registry', icon: List, label: 'Staff Registry', badge: stats.total },
             { id: 'departments', icon: Building2, label: 'Departments', badge: Object.keys(stats.departments).length },
             { id: 'audit', icon: History, label: 'Audit Trail', badge: null },
+            { id: 'submissions', icon: FileText, label: 'Submissions', badge: documentSubmissions.filter((item) => (item.customMetadata.status || 'Submitted') === 'Submitted').length },
             { id: 'settings', icon: Settings2, label: 'Settings', badge: null },
           ].map((item) => (
             <button
@@ -1974,6 +1979,82 @@ const App = () => {
               </section>
             </div>
           )}
+          {activeView === 'submissions' && (
+            <div className="portal-view-stack">
+              <div className="portal-page-heading">
+                <div>
+                  <span className="portal-overline">EMPLOYEE DOCUMENT REVIEW</span>
+                  <h1>Undertaking Submissions</h1>
+                  <p>Review uploaded documents, verify the employee against the staff registry and record the decision.</p>
+                </div>
+                <button type="button" className="portal-button portal-button-secondary" onClick={() => setDocumentSubmissionRefresh((value) => value + 1)} disabled={documentSubmissionsLoading}>
+                  <RefreshCw className="w-4 h-4" /> Refresh submissions
+                </button>
+              </div>
+              <div className="portal-submission-review-note">
+                <ShieldCheck className="w-5 h-5" />
+                <div><strong>Verification required before acceptance</strong><span>Compare the employee's institutional email and employee ID with the approved staff records before accepting a document. An email-domain match alone does not confirm employment.</span></div>
+              </div>
+              {documentSubmissionsError && <p className="employee-feedback error" role="alert">{documentSubmissionsError}</p>}
+              {documentSubmissionsLoading ? (
+                <section className="portal-table-card"><div className="portal-empty-state"><RefreshCw className="w-7 h-7" /><strong>Loading document submissions…</strong></div></section>
+              ) : documentSubmissions.length ? (
+                <section className="portal-table-card">
+                  <div className="portal-table-heading">
+                    <div><h3>Received undertaking documents</h3><p>{documentSubmissions.length.toLocaleString('en-IN')} document(s) stored privately.</p></div>
+                    <span className="portal-table-live"><span /> Private storage</span>
+                  </div>
+                  <div className="portal-table-wrap">
+                    <table className="portal-table portal-submissions-table">
+                      <thead><tr><th>Employee details</th><th>Document</th><th>Registry match</th><th>Status</th><th>Submitted</th><th>Actions</th></tr></thead>
+                      <tbody>
+                        {documentSubmissions.map((submission) => {
+                          const metadata = submission.customMetadata || {};
+                          const status = metadata.status || 'Submitted';
+                          return (
+                            <tr key={submission.fullPath}>
+                              <td>
+                                <div className="portal-person-cell">
+                                  <span className="portal-person-avatar">{String(metadata.employeeName || 'E').trim().slice(0, 1).toUpperCase()}</span>
+                                  <span><strong>{metadata.employeeName || 'Name not provided'}</strong><small>{metadata.employeeEmail || 'Email unavailable'} · ID: {metadata.employeeId || '—'}</small><small>{metadata.department || 'Department not provided'}</small></span>
+                                </div>
+                              </td>
+                              <td><div className="portal-contact-cell"><strong>{submission.name}</strong><span>{submission.contentType || 'Unknown type'} · {(submission.size / (1024 * 1024)).toFixed(2)} MB</span></div></td>
+                              <td>
+                                {submission.matchingStaff ? (
+                                  <span className="portal-registry-match"><CheckCircle2 className="w-3.5 h-3.5" /> Email found in registry</span>
+                                ) : (
+                                  <span className="portal-registry-unmatched"><AlertCircle className="w-3.5 h-3.5" /> No email match</span>
+                                )}
+                              </td>
+                              <td><span className={'employee-status-pill status-' + status.toLowerCase()}>{status}</span>{metadata.adminRemark && <small className="portal-review-remark">{metadata.adminRemark}</small>}</td>
+                              <td className="portal-date-cell">{submission.timeCreated ? new Date(submission.timeCreated).toLocaleString('en-IN') : '—'}</td>
+                              <td>
+                                <div className="portal-row-actions portal-submission-actions">
+                                  <button type="button" className="portal-row-action edit" title="Preview document" aria-label="Preview document" onClick={() => handleAdminPreviewSubmission(submission)}><Eye className="w-4 h-4" /></button>
+                                  {status === 'Submitted' && (
+                                    <>
+                                      <button type="button" className="portal-row-action approve" title="Accept after verification" aria-label="Accept undertaking" disabled={submissionReviewBusy === submission.fullPath || !submission.matchingStaff} onClick={() => handleAdminReviewSubmission(submission, 'Accepted')}><CheckCircle2 className="w-4 h-4" /></button>
+                                      <button type="button" className="portal-row-action delete" title="Request correction" aria-label="Request corrected undertaking" disabled={submissionReviewBusy === submission.fullPath} onClick={() => handleAdminReviewSubmission(submission, 'Rejected')}><XCircle className="w-4 h-4" /></button>
+                                    </>
+                                  )}
+                                  {submissionReviewBusy === submission.fullPath && <span className="portal-date-cell">Saving…</span>}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div className="portal-table-footer"><span>Private employee submissions</span><span>Files are not publicly accessible</span></div>
+                </section>
+              ) : (
+                <section className="portal-table-card"><div className="portal-empty-state"><FileText className="w-8 h-8" /><strong>No undertaking documents received</strong><span>Employee submissions will appear here after they verify their institutional email and upload a document.</span></div></section>
+              )}
+            </div>
+          )}
+
           {activeView === 'settings' && (
             <div className="portal-view-stack">
               <div className="portal-page-heading">
