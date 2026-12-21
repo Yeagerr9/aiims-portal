@@ -15,15 +15,15 @@ on:
 
 jobs:
   deploy_storage_controls:
-    if: \${{ github.ref == 'refs/heads/main' }}
+    if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     environment: production
     steps:
       - name: Require confirmation for manual releases
-        if: \${{ github.event_name == 'workflow_dispatch' }}
+        if: ${{ github.event_name == 'workflow_dispatch' }}
         shell: bash
         env:
-          CONFIRM_PRODUCTION: \${{ inputs.confirm_production }}
+          CONFIRM_PRODUCTION: ${{ inputs.confirm_production }}
         run: |
           if [[ "$CONFIRM_PRODUCTION" != "DEPLOY" ]]; then
             echo "Manual production deployment requires the exact confirmation DEPLOY."
@@ -33,7 +33,7 @@ jobs:
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v2
         with:
-          credentials_json: \${{ secrets.FIREBASE_SERVICE_ACCOUNT_AIIMS_COMPLIANCE_PORTAL }}
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_AIIMS_COMPLIANCE_PORTAL }}
       - name: Set up Google Cloud CLI
         uses: google-github-actions/setup-gcloud@v2
       - name: Configure restricted bucket CORS for authenticated previews
@@ -46,15 +46,15 @@ jobs:
 
   build_and_deploy:
     needs: deploy_storage_controls
-    if: \${{ github.ref == 'refs/heads/main' }}
+    if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     environment: production
     steps:
       - name: Require confirmation for manual releases
-        if: \${{ github.event_name == 'workflow_dispatch' }}
+        if: ${{ github.event_name == 'workflow_dispatch' }}
         shell: bash
         env:
-          CONFIRM_PRODUCTION: \${{ inputs.confirm_production }}
+          CONFIRM_PRODUCTION: ${{ inputs.confirm_production }}
         run: |
           if [[ "$CONFIRM_PRODUCTION" != "DEPLOY" ]]; then
             echo "Manual production deployment requires the exact confirmation DEPLOY."
@@ -71,7 +71,7 @@ jobs:
       - name: Publish website to Firebase Hosting live
         uses: FirebaseExtended/action-hosting-deploy@v0
         with:
-          repoToken: \${{ secrets.GITHUB_TOKEN }}
-          firebaseServiceAccount: \${{ secrets.FIREBASE_SERVICE_ACCOUNT_AIIMS_COMPLIANCE_PORTAL }}
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_AIIMS_COMPLIANCE_PORTAL }}
           channelId: live
           projectId: aiims-compliance-portal
