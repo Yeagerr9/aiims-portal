@@ -12,9 +12,6 @@ import {
   getFirestore, collection, doc, 
   onSnapshot, query, orderBy, writeBatch
 } from 'firebase/firestore';
-import {
-  getStorage, ref as storageRef, uploadBytesResumable, listAll, getMetadata, getBlob, updateMetadata
-} from 'firebase/storage';
 import { 
   LayoutDashboard, List, Building2, History, Search, Plus, 
   Moon, Sun, LogOut, XCircle, Edit2, Trash2, 
@@ -31,7 +28,6 @@ const firebaseConfig = {
   apiKey: "AIzaSyDThqWllfTOdPTrkw9BKnpZAfTTV_Uzdew",
   authDomain: "aiims-compliance-portal.firebaseapp.com",
   projectId: "aiims-compliance-portal",
-  storageBucket: "aiims-compliance-portal.firebasestorage.app",
   messagingSenderId: "808579792768",
   appId: "1:808579792768:web:d505dfd6d86d3fd6d14b65"
 };
@@ -39,8 +35,51 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
-const storage = getStorage(app);
 const AIIMS_EMAIL_DOMAIN = 'aiimsraipur.edu.in';
+
+const SUBMISSIONS_API_BASE = String(import.meta.env.VITE_SUBMISSIONS_API_BASE || '').replace(/\/+$/, '');
+const submissionsApiIsConfigured = Boolean(SUBMISSIONS_API_BASE);
+
+const toSubmissionViewModel = (item) => ({
+  id: item.id,
+  fullPath: item.id,
+  name: item.originalFileName || item.name || 'undertaking',
+  size: item.size || 0,
+  contentType: item.contentType || 'application/octet-stream',
+  timeCreated: item.submittedAt || '',
+  customMetadata: {
+    employeeName: item.employeeName || '',
+    employeeEmail: item.employeeEmail || '',
+    employeeId: item.employeeId || '',
+    department: item.department || '',
+    status: item.status || 'Submitted',
+    adminRemark: item.adminRemark || '',
+    reviewedAt: item.reviewedAt || '',
+    reviewedBy: item.reviewedBy || '',
+  },
+});
+
+const requestSubmissionsApi = async (user, path, options = {}) => {
+  if (!SUBMISSIONS_API_BASE) {
+    throw new Error('The approved private server API has not been configured.');
+  }
+  if (!user) throw new Error('Please sign in again.');
+  const token = await user.getIdToken();
+  const response = await fetch(SUBMISSIONS_API_BASE + '/api' + path, {
+    ...options,
+    headers: {
+      ...(options.headers || {}),
+      Authorization: 'Bearer ' + token,
+    },
+    cache: 'no-store',
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(payload.error || 'The private server API request failed (' + response.status + ').');
+  }
+  return payload;
+};
+
 const APP_ID_CANDIDATES = Array.from(new Set(['aiims-default', window.__app_id].filter(Boolean)));
 const ORG_ID = "aiims_raipur_main_db"; 
 const UNDERTAKINGS_PATHS = [
@@ -775,7 +814,7 @@ const App = () => {
   };
 
   useEffect(() => {
-    if (!isEmployeeRoute || !activeEmployeeUser || !activeEmployeeUser.emailVerified) {
+    if (!isEmployeeRoute || !activeEmployeeUser || !activeEmployeeUser.emailVerified || !submissionsApiIsConfigured) {
       setEmployeeUploads([]);
       return undefined;
     }
@@ -783,17 +822,8 @@ const App = () => {
     const loadEmployeeUploads = async () => {
       setEmployeeUploadsLoading(true);
       try {
-        const folder = storageRef(storage, 'undertaking-submissions/' + activeEmployeeUser.uid);
-        const result = await listAll(folder);
-        const metadata = await Promise.all(result.items.map((item) => getMetadata(item)));
-        const items = metadata.map((item) => ({
-          fullPath: item.fullPath,
-          name: item.name,
-          size: item.size,
-          contentType: item.contentType,
-          timeCreated: item.timeCreated,
-          customMetadata: item.customMetadata || {},
-        })).sort((a, b) => new Date(b.timeCreated) - new Date(a.timeCreated));
+        const result = await requestSubmissionsApi(activeEmployeeUser, '/submissions/mine');
+        const items = (result.submissions || []).map(toSubmissionViewModel);
         if (!cancelled) setEmployeeUploads(items);
       } catch (error) {
         console.error('Unable to load employee submissions:', error);
@@ -811,6 +841,10 @@ const App = () => {
     setEmployeeError('');
     setEmployeeNotice('');
 
+    if (!submissionsApiIsConfigured) {
+      setEmployeeError('The approved private server upload service is not configured yet. Please follow the official submission instructions communicated by AIIMS Raipur.');
+      return;
+    }
     if (!activeEmployeeUser || !activeEmployeeUser.emailVerified || !employeeEmailIsInstitutional) {
       setEmployeeError('Verify your official institutional email before submitting a document.');
       return;
@@ -833,60 +867,53 @@ const App = () => {
       setEmployeeError('Only PDF, JPG or PNG documents are accepted.');
       return;
     }
-    if (employeeFile.size > 10 * 1024 * 1024) {
-      setEmployeeError('The file exceeds the 10 MB upload limit.');
+    if (!employeeFile.size || employeeFile.size > 10 * 1024 * 1024) {
+      setEmployeeError('The file is empty or exceeds the 10 MB upload limit.');
       return;
     }
-
-    const safeName = employeeFile.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-100);
-    const objectName = Date.now() + '_' + safeName;
-    const path = 'undertaking-submissions/' + activeEmployeeUser.uid + '/' + objectName;
-    const fileRef = storageRef(storage, path);
-    const uploadMetadata = {
-      contentType: employeeFile.type,
-      customMetadata: {
-        ownerUid: activeEmployeeUser.uid,
-        employeeEmail: String(activeEmployeeUser.email || '').trim().toLowerCase(),
-        employeeName: employeeName.trim().slice(0, 120),
-        employeeId: employeeId.trim().slice(0, 50),
-        department: employeeDepartment.trim().slice(0, 100),
-        status: 'Submitted',
-        submittedAt: new Date().toISOString(),
-      },
-    };
 
     setEmployeeUploadBusy(true);
     setEmployeeUploadProgress(0);
     try {
-      const task = uploadBytesResumable(fileRef, employeeFile, uploadMetadata);
-      const snapshot = await new Promise((resolve, reject) => {
-        task.on('state_changed',
-          (progressSnapshot) => {
-            const percent = Math.round((progressSnapshot.bytesTransferred / Math.max(progressSnapshot.totalBytes, 1)) * 100);
-            setEmployeeUploadProgress(percent);
-          },
-          reject,
-          () => resolve(task.snapshot)
-        );
+      const token = await activeEmployeeUser.getIdToken();
+      const submission = await new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', SUBMISSIONS_API_BASE + '/api/submissions');
+        xhr.setRequestHeader('Authorization', 'Bearer ' + token);
+        xhr.setRequestHeader('Content-Type', employeeFile.type);
+        xhr.setRequestHeader('X-File-Name', encodeURIComponent(employeeFile.name));
+        xhr.setRequestHeader('X-Employee-Name', encodeURIComponent(employeeName.trim().slice(0, 120)));
+        xhr.setRequestHeader('X-Employee-Id', encodeURIComponent(employeeId.trim().slice(0, 50)));
+        xhr.setRequestHeader('X-Department', encodeURIComponent(employeeDepartment.trim().slice(0, 100)));
+        xhr.upload.addEventListener('progress', (progressEvent) => {
+          if (progressEvent.lengthComputable) {
+            setEmployeeUploadProgress(Math.round((progressEvent.loaded / Math.max(progressEvent.total, 1)) * 100));
+          }
+        });
+        xhr.addEventListener('load', () => {
+          let payload = {};
+          try { payload = JSON.parse(xhr.responseText || '{}'); } catch { /* handled as an API error below */ }
+          if (xhr.status >= 200 && xhr.status < 300 && payload.submission) {
+            resolve(payload.submission);
+          } else {
+            reject(new Error(payload.error || 'The private server rejected the upload (' + xhr.status + ').'));
+          }
+        });
+        xhr.addEventListener('error', () => reject(new Error('Unable to reach the private server. Check the connection or contact the portal administrator.')));
+        xhr.addEventListener('abort', () => reject(new Error('The upload was cancelled.')));
+        xhr.send(employeeFile);
       });
-      const uploadedMetadata = await getMetadata(snapshot.ref);
-      setEmployeeUploads((previous) => [{
-        fullPath: uploadedMetadata.fullPath,
-        name: uploadedMetadata.name,
-        size: uploadedMetadata.size,
-        contentType: uploadedMetadata.contentType,
-        timeCreated: uploadedMetadata.timeCreated,
-        customMetadata: uploadedMetadata.customMetadata || {},
-      }, ...previous]);
+      const viewModel = toSubmissionViewModel(submission);
+      setEmployeeUploads((previous) => [viewModel, ...previous]);
       setEmployeeFile(null);
       setEmployeeConsent(false);
       const input = document.getElementById('employee-undertaking-file');
       if (input) input.value = '';
-      setEmployeeNotice('Your undertaking has been uploaded successfully and is awaiting verification by the authorised administrator.');
+      setEmployeeNotice('Your undertaking has been received by the private server and is awaiting verification by the authorised administrator.');
       setEmployeeUploadRefresh((value) => value + 1);
     } catch (error) {
       console.error('Undertaking upload failed:', error);
-      setEmployeeError('Upload failed. Please check your connection and try again. ' + error.message);
+      setEmployeeError('Upload failed. ' + error.message);
     } finally {
       setEmployeeUploadBusy(false);
       setEmployeeUploadProgress(0);
@@ -900,26 +927,17 @@ const App = () => {
       setDocumentSubmissionsLoading(true);
       setDocumentSubmissionsError('');
       try {
-        const root = storageRef(storage, 'undertaking-submissions');
-        const folders = await listAll(root);
-        const fileGroups = await Promise.all(folders.prefixes.map(async (folder) => listAll(folder)));
-        const allFiles = fileGroups.flatMap((group) => group.items);
-        const metadata = await Promise.all(allFiles.map((item) => getMetadata(item)));
-        const rows = metadata.map((item) => {
-          const custom = item.customMetadata || {};
-          const matchingStaff = employees.find((person) =>
-            String(person.email || '').trim().toLowerCase() === String(custom.employeeEmail || '').trim().toLowerCase()
+        if (!submissionsApiIsConfigured) {
+          throw new Error('The approved private server API URL has not been configured. Online document review is unavailable.');
+        }
+        const result = await requestSubmissionsApi(adminUser, '/admin/submissions');
+        const rows = (result.submissions || []).map((item) => {
+          const row = toSubmissionViewModel(item);
+          row.matchingStaff = employees.find((person) =>
+            String(person.email || '').trim().toLowerCase() === String(row.customMetadata.employeeEmail || '').trim().toLowerCase()
           );
-          return {
-            fullPath: item.fullPath,
-            name: item.name,
-            size: item.size,
-            contentType: item.contentType,
-            timeCreated: item.timeCreated,
-            customMetadata: custom,
-            matchingStaff,
-          };
-        }).sort((a, b) => new Date(b.timeCreated) - new Date(a.timeCreated));
+          return row;
+        });
         if (!cancelled) setDocumentSubmissions(rows);
       } catch (error) {
         console.error('Unable to load undertaking submissions:', error);
@@ -939,7 +957,16 @@ const App = () => {
     const previewWindow = window.open('about:blank', '_blank');
     if (previewWindow) previewWindow.opener = null;
     try {
-      const blob = await getBlob(storageRef(storage, submission.fullPath));
+      const token = await adminUser.getIdToken();
+      const response = await fetch(SUBMISSIONS_API_BASE + '/api/submissions/' + encodeURIComponent(submission.id) + '/file', {
+        headers: { Authorization: 'Bearer ' + token },
+        cache: 'no-store',
+      });
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}));
+        throw new Error(payload.error || 'Unable to retrieve this document (' + response.status + ').');
+      }
+      const blob = await response.blob();
       const url = URL.createObjectURL(blob);
       if (previewWindow) {
         previewWindow.location.href = url;
@@ -976,16 +1003,10 @@ const App = () => {
     setSubmissionReviewBusy(submission.fullPath);
     setDocumentSubmissionsError('');
     try {
-      const fileRef = storageRef(storage, submission.fullPath);
-      const current = await getMetadata(fileRef);
-      await updateMetadata(fileRef, {
-        customMetadata: {
-          ...(current.customMetadata || {}),
-          status: nextStatus,
-          adminRemark: remark.trim().slice(0, 500),
-          reviewedAt: new Date().toISOString(),
-          reviewedBy: adminUser.email,
-        },
+      await requestSubmissionsApi(adminUser, '/admin/submissions/' + encodeURIComponent(submission.id), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: nextStatus, remark: remark.trim().slice(0, 500) }),
       });
       setDocumentSubmissionRefresh((value) => value + 1);
     } catch (error) {
@@ -1118,6 +1139,7 @@ const App = () => {
                       <p>Check your details and upload a clear, complete copy of the signed undertaking.</p>
                     </div>
                   </div>
+                  {!submissionsApiIsConfigured && <p className="employee-feedback error" role="status">The private server upload service has not yet been connected. Online submissions are temporarily unavailable. Please follow the official submission instructions communicated by AIIMS Raipur.</p>}
                   <form className="employee-form" onSubmit={handleEmployeeUpload}>
                     <div className="employee-form-two">
                       <label><span>Employee name</span><input type="text" value={employeeName} onChange={(event) => setEmployeeName(event.target.value)} maxLength={120} required /></label>
@@ -1143,8 +1165,8 @@ const App = () => {
                       <input type="checkbox" checked={employeeConsent} onChange={(event) => setEmployeeConsent(event.target.checked)} />
                       <span>I confirm that this is my signed undertaking and the information entered above is correct. I understand that the submission will be verified by the authorised AIIMS Raipur administrator.</span>
                     </label>
-                    <button type="submit" className="employee-primary-button" disabled={employeeUploadBusy}>
-                      {employeeUploadBusy ? 'Uploading…' : 'Submit undertaking'}
+                    <button type="submit" className="employee-primary-button" disabled={employeeUploadBusy || !submissionsApiIsConfigured}>
+                      {employeeUploadBusy ? 'Uploading…' : submissionsApiIsConfigured ? 'Submit undertaking' : 'Online submission unavailable'}
                       <Upload className="w-4 h-4" />
                     </button>
                   </form>
@@ -1164,7 +1186,9 @@ const App = () => {
                       <RefreshCw className="w-4 h-4" /> Refresh
                     </button>
                   </div>
-                  {employeeUploadsLoading ? (
+                  {!submissionsApiIsConfigured ? (
+                    <div className="employee-history-empty"><FileText className="w-7 h-7" /><strong>Online submission service not connected</strong><span>Your submission history will appear here after the approved private server service is deployed.</span></div>
+                  ) : employeeUploadsLoading ? (
                     <p className="employee-history-empty">Loading your submissions…</p>
                   ) : employeeUploads.length ? (
                     <div className="employee-submission-list">
@@ -2002,8 +2026,8 @@ const App = () => {
               ) : documentSubmissions.length ? (
                 <section className="portal-table-card">
                   <div className="portal-table-heading">
-                    <div><h3>Received undertaking documents</h3><p>{documentSubmissions.length.toLocaleString('en-IN')} document(s) stored privately.</p></div>
-                    <span className="portal-table-live"><span /> Private storage</span>
+                    <div><h3>Received undertaking documents</h3><p>{documentSubmissions.length.toLocaleString('en-IN')} document(s) held on the private server.</p></div>
+                    <span className="portal-table-live"><span /> Private server storage</span>
                   </div>
                   <div className="portal-table-wrap">
                     <table className="portal-table portal-submissions-table">
@@ -2048,7 +2072,7 @@ const App = () => {
                       </tbody>
                     </table>
                   </div>
-                  <div className="portal-table-footer"><span>Private employee submissions</span><span>Files are not publicly accessible</span></div>
+                  <div className="portal-table-footer"><span>Private employee submissions</span><span>Access is authenticated and role-restricted by the API</span></div>
                 </section>
               ) : (
                 <section className="portal-table-card"><div className="portal-empty-state"><FileText className="w-8 h-8" /><strong>No undertaking documents received</strong><span>Employee submissions will appear here after they verify their institutional email and upload a document.</span></div></section>
