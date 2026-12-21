@@ -36,9 +36,25 @@ jobs:
           credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_AIIMS_COMPLIANCE_PORTAL }}
       - name: Set up Google Cloud CLI
         uses: google-github-actions/setup-gcloud@v2
-      - name: Configure restricted bucket CORS for authenticated previews
+      - name: List existing project Storage buckets
         run: |
-          gcloud storage buckets update gs://aiims-compliance-portal.firebasestorage.app --cors-file=cors.json
+          echo "Existing buckets in aiims-compliance-portal:"
+          gcloud storage buckets list --project=aiims-compliance-portal --format="value(name)"
+      - name: Configure restricted bucket CORS for authenticated previews
+        shell: bash
+        run: |
+          set -euo pipefail
+          BUCKETS="$(gcloud storage buckets list --project=aiims-compliance-portal --format='value(name)')"
+          if echo "$BUCKETS" | grep -q 'aiims-compliance-portal.firebasestorage.app'; then
+            BUCKET="aiims-compliance-portal.firebasestorage.app"
+          elif echo "$BUCKETS" | grep -q 'aiims-compliance-portal.appspot.com'; then
+            BUCKET="aiims-compliance-portal.appspot.com"
+          else
+            echo "::error::No default Cloud Storage bucket exists for this Firebase project. Do not create one automatically; choose an institutionally approved region and provision the bucket in Firebase Console."
+            exit 1
+          fi
+          echo "Using existing bucket: $BUCKET"
+          gcloud storage buckets update "gs://$BUCKET" --cors-file=cors.json
       - name: Deploy Firebase Storage rules only
         run: |
           npm install --global firebase-tools
