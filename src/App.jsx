@@ -834,7 +834,7 @@ const App = () => {
     };
     loadEmployeeUploads();
     return () => { cancelled = true; };
-  }, [isEmployeeRoute, activeEmployeeUser?.uid, activeEmployeeUser?.emailVerified, employeeUploadRefresh]);
+  }, [isEmployeeRoute, activeEmployeeUser, activeEmployeeUser?.uid, activeEmployeeUser?.emailVerified, employeeUploadRefresh]);
 
   const handleEmployeeUpload = async (event) => {
     event.preventDefault();
