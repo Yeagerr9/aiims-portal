@@ -6,7 +6,7 @@ import aiimsLogo from './assets/logo.png';
 import { initializeApp } from 'firebase/app';
 import { 
   getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, sendPasswordResetEmail, getIdTokenResult,
-  createUserWithEmailAndPassword, sendEmailVerification, reload
+  createUserWithEmailAndPassword, sendEmailVerification, reload, getIdToken
 } from 'firebase/auth';
 import { 
   getFirestore, collection, doc, 
@@ -691,7 +691,7 @@ const App = () => {
     try {
       const credential = await createUserWithEmailAndPassword(auth, email, employeePassword);
       setEmployeeUser(credential.user);
-      await sendEmailVerification(credential.user);
+      await sendEmailVerification(credential.user, { url: window.location.origin + '/submit-undertaking' });
       setEmployeeNotice('Your account has been created. A verification link has been sent to ' + email + '. Verify your email, then return here and refresh verification status.');
     } catch (error) {
       console.error('Employee registration failed:', error);
@@ -731,7 +731,7 @@ const App = () => {
     setEmployeeError('');
     setEmployeeNotice('');
     try {
-      await sendEmailVerification(employeeUser);
+      await sendEmailVerification(employeeUser, { url: window.location.origin + '/submit-undertaking' });
       setEmployeeNotice('A new verification email has been sent to ' + employeeUser.email + '.');
     } catch (error) {
       setEmployeeError('Unable to send verification email. ' + error.message);
@@ -745,6 +745,7 @@ const App = () => {
     try {
       await reload(employeeUser);
       const refreshedUser = auth.currentUser;
+      if (refreshedUser?.emailVerified) await getIdToken(refreshedUser, true);
       setEmployeeUser(refreshedUser);
       if (refreshedUser?.emailVerified) {
         setEmployeeNotice('Email verified successfully. You can now submit your undertaking.');
