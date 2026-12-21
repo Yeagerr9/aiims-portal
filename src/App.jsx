@@ -5,12 +5,16 @@ import aiimsLogo from './assets/logo.png';
 
 import { initializeApp } from 'firebase/app';
 import { 
-  getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, sendPasswordResetEmail, getIdTokenResult
+  getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, sendPasswordResetEmail, getIdTokenResult,
+  createUserWithEmailAndPassword, sendEmailVerification, reload
 } from 'firebase/auth';
 import { 
   getFirestore, collection, doc, 
   onSnapshot, query, orderBy, writeBatch
 } from 'firebase/firestore';
+import {
+  getStorage, ref as storageRef, uploadBytesResumable, listAll, getMetadata, getBlob, updateMetadata
+} from 'firebase/storage';
 import { 
   LayoutDashboard, List, Building2, History, Search, Plus, 
   Moon, Sun, LogOut, XCircle, Edit2, Trash2, 
@@ -19,7 +23,7 @@ import {
   FileText, Calendar, Mail, Phone, Award,
   Menu, PanelLeftClose, PanelLeftOpen, ShieldCheck, ChevronRight,
   ArrowUpRight, UserPlus, AlertCircle, ClipboardList,
-  Settings2, KeyRound, MonitorCog, BadgeCheck
+  Settings2, KeyRound, MonitorCog, BadgeCheck, CloudUpload, RefreshCw, Eye
 } from 'lucide-react';
 
 // --- Firebase Configuration ---
@@ -35,6 +39,8 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
+const storage = getStorage(app);
+const AIIMS_EMAIL_DOMAIN = 'aiimsraipur.edu.in';
 const APP_ID_CANDIDATES = Array.from(new Set(['aiims-default', window.__app_id].filter(Boolean)));
 const ORG_ID = "aiims_raipur_main_db"; 
 const UNDERTAKINGS_PATHS = [
@@ -80,7 +86,29 @@ const StatCard = ({ icon, label, value, note, tone = 'blue' }) => {
 };
 
 const App = () => {
-  const [adminUser, setAdminUser] = useState(null); 
+  const [adminUser, setAdminUser] = useState(null);
+  const [employeeUser, setEmployeeUser] = useState(null);
+  const [employeeAuthMode, setEmployeeAuthMode] = useState('register');
+  const [employeeEmail, setEmployeeEmail] = useState('');
+  const [employeePassword, setEmployeePassword] = useState('');
+  const [employeeName, setEmployeeName] = useState('');
+  const [employeeId, setEmployeeId] = useState('');
+  const [employeeDepartment, setEmployeeDepartment] = useState('');
+  const [employeeFile, setEmployeeFile] = useState(null);
+  const [employeeConsent, setEmployeeConsent] = useState(false);
+  const [employeeAuthBusy, setEmployeeAuthBusy] = useState(false);
+  const [employeeUploadBusy, setEmployeeUploadBusy] = useState(false);
+  const [employeeUploadProgress, setEmployeeUploadProgress] = useState(0);
+  const [employeeNotice, setEmployeeNotice] = useState('');
+  const [employeeError, setEmployeeError] = useState('');
+  const [employeeUploads, setEmployeeUploads] = useState([]);
+  const [employeeUploadsLoading, setEmployeeUploadsLoading] = useState(false);
+  const [employeeUploadRefresh, setEmployeeUploadRefresh] = useState(0);
+  const [documentSubmissions, setDocumentSubmissions] = useState([]);
+  const [documentSubmissionsLoading, setDocumentSubmissionsLoading] = useState(false);
+  const [documentSubmissionsError, setDocumentSubmissionsError] = useState('');
+  const [documentSubmissionRefresh, setDocumentSubmissionRefresh] = useState(0);
+  const [submissionReviewBusy, setSubmissionReviewBusy] = useState(''); 
   const [darkMode, setDarkMode] = useState(() => {
     try {
       return window.localStorage.getItem('aiims-portal-theme') === 'dark';
@@ -161,6 +189,7 @@ const App = () => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       if (!user || user.isAnonymous) {
         setAdminUser(null);
+        setEmployeeUser(null);
         return;
       }
 
@@ -170,21 +199,29 @@ const App = () => {
         const isExistingCybersecurityAdmin = normalizedEmail === 'cybersecurity@aiimsraipur.edu.in';
         const hasAdminClaims = token.claims.admin === true && token.claims.organization_id === ORG_ID;
 
-        // Keep the existing official admin account usable without changing Firebase Auth or Firestore.
-        // Other administrator accounts must continue to satisfy the existing custom-claims check.
-        if (!isExistingCybersecurityAdmin && !hasAdminClaims) {
-          setLoginError('This account is not authorised for the AIIMS Raipur Compliance Portal. Contact the portal administrator.');
-          await signOut(auth);
-          setAdminUser(null);
+        if (isExistingCybersecurityAdmin || hasAdminClaims) {
+          setLoginError('');
+          setEmployeeUser(null);
+          setAdminUser(user);
           return;
         }
-        setLoginError('');
-        setAdminUser(user);
-      } catch (error) {
-        console.error('Unable to verify administrator permissions:', error);
-        setLoginError('Unable to verify administrator permissions. Please sign in again or contact the portal administrator.');
-        await signOut(auth);
+
+        if (normalizedEmail.endsWith('@' + AIIMS_EMAIL_DOMAIN)) {
+          setAdminUser(null);
+          setEmployeeUser(user);
+          return;
+        }
+
+        setLoginError('Only authorised AIIMS Raipur administrator accounts or institutional employee email accounts may sign in.');
         setAdminUser(null);
+        setEmployeeUser(null);
+        await signOut(auth);
+      } catch (error) {
+        console.error('Unable to verify account permissions:', error);
+        setLoginError('Unable to verify account permissions. Please sign in again or contact the portal administrator.');
+        setAdminUser(null);
+        setEmployeeUser(null);
+        await signOut(auth);
       }
     });
     return () => unsubscribe();
@@ -337,6 +374,7 @@ const App = () => {
     registry: 'Staff Registry',
     departments: 'Departments',
     audit: 'Audit Trail',
+    submissions: 'Undertaking Submissions',
     settings: 'Administrator Settings',
   }[activeView] || 'Dashboard';
   const todayLabel = new Date().toLocaleDateString('en-IN', {
@@ -344,6 +382,9 @@ const App = () => {
     month: 'short',
     year: 'numeric',
   });
+  const isEmployeeRoute = window.location.pathname.replace(/\/+$/, '') === '/submit-undertaking';
+  const activeEmployeeUser = employeeUser || (isEmployeeRoute ? adminUser : null);
+  const employeeEmailIsInstitutional = String(activeEmployeeUser?.email || '').trim().toLowerCase().endsWith('@' + AIIMS_EMAIL_DOMAIN);
 
   const handleSave = async (e) => {
     e.preventDefault();
