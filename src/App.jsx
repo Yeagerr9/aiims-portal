@@ -1020,6 +1020,178 @@ const App = () => {
     }
   };
 
+  if (isEmployeeRoute) {
+    const employeeFormUser = activeEmployeeUser;
+    const emailVerified = Boolean(employeeFormUser?.emailVerified);
+    return (
+      <div className="employee-portal-page">
+        <header className="employee-portal-header">
+          <a href="/" className="employee-brand">
+            <span className="employee-brand-logo"><img src={aiimsLogo} alt="AIIMS Raipur" /></span>
+            <span><strong>AIIMS Raipur</strong><small>Staff Undertaking Portal</small></span>
+          </a>
+          <a className="employee-admin-link" href="/">Administrator portal <ArrowUpRight className="w-4 h-4" /></a>
+        </header>
+        <main className="employee-portal-main">
+          <section className="employee-hero">
+            <span className="employee-hero-kicker"><ShieldCheck className="w-4 h-4" /> OFFICIAL STAFF SERVICE</span>
+            <h1>Undertaking submission</h1>
+            <p>Submit your signed undertaking document securely. Return to this page to check its verification status.</p>
+          </section>
+
+          {!employeeFormUser ? (
+            <section className="employee-panel">
+              <div className="employee-panel-heading">
+                <span className="employee-panel-icon"><UserCircle className="w-5 h-5" /></span>
+                <div>
+                  <span className="employee-overline">EMPLOYEE ACCESS</span>
+                  <h2>{employeeAuthMode === 'register' ? 'Create your submission account' : 'Sign in to your account'}</h2>
+                  <p>Use your official @aiimsraipur.edu.in email address.</p>
+                </div>
+              </div>
+              <div className="employee-auth-tabs">
+                <button type="button" className={employeeAuthMode === 'register' ? 'selected' : ''} onClick={() => { setEmployeeAuthMode('register'); setEmployeeError(''); setEmployeeNotice(''); }}>New employee</button>
+                <button type="button" className={employeeAuthMode === 'login' ? 'selected' : ''} onClick={() => { setEmployeeAuthMode('login'); setEmployeeError(''); setEmployeeNotice(''); }}>Already registered</button>
+              </div>
+              <form className="employee-form" onSubmit={employeeAuthMode === 'register' ? handleEmployeeRegister : handleEmployeeLogin}>
+                <label>
+                  <span>Official institutional email</span>
+                  <input type="email" autoComplete="email" placeholder="name@aiimsraipur.edu.in" value={employeeEmail} onChange={(event) => setEmployeeEmail(event.target.value)} required />
+                </label>
+                {employeeAuthMode === 'register' && (
+                  <>
+                    <label><span>Employee name</span><input type="text" autoComplete="name" value={employeeName} onChange={(event) => setEmployeeName(event.target.value)} placeholder="Enter your full name" maxLength={120} required /></label>
+                    <div className="employee-form-two">
+                      <label><span>Employee ID</span><input type="text" value={employeeId} onChange={(event) => setEmployeeId(event.target.value)} placeholder="Employee ID" maxLength={50} required /></label>
+                      <label><span>Department</span><input type="text" value={employeeDepartment} onChange={(event) => setEmployeeDepartment(event.target.value)} placeholder="Department" maxLength={100} required /></label>
+                    </div>
+                  </>
+                )}
+                <label>
+                  <span>Password</span>
+                  <input type="password" autoComplete={employeeAuthMode === 'register' ? 'new-password' : 'current-password'} value={employeePassword} onChange={(event) => setEmployeePassword(event.target.value)} minLength={8} required />
+                  {employeeAuthMode === 'register' && <small>Use at least 8 characters. Keep your password confidential.</small>}
+                </label>
+                <button type="submit" className="employee-primary-button" disabled={employeeAuthBusy}>
+                  {employeeAuthBusy ? 'Please wait…' : employeeAuthMode === 'register' ? 'Create account and verify email' : 'Sign in'}
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </form>
+              {employeeAuthMode === 'login' && <button type="button" className="employee-muted-link" onClick={handleEmployeePasswordReset}>Forgot password?</button>}
+              {employeeError && <p className="employee-feedback error" role="alert">{employeeError}</p>}
+              {employeeNotice && <p className="employee-feedback success" role="status">{employeeNotice}</p>}
+              <div className="employee-privacy-note"><ShieldCheck className="w-4 h-4" /> Your document is private and visible only to you and authorised portal administrators.</div>
+            </section>
+          ) : (
+            <>
+              <section className="employee-panel employee-account-panel">
+                <div className="employee-panel-heading">
+                  <span className="employee-panel-icon"><UserCircle className="w-5 h-5" /></span>
+                  <div>
+                    <span className="employee-overline">SIGNED-IN EMPLOYEE</span>
+                    <h2>{employeeFormUser.email}</h2>
+                    <p>{employeeName || 'Employee'} · {employeeId || 'Employee ID not entered'} · {employeeDepartment || 'Department not entered'}</p>
+                  </div>
+                  <button type="button" className="employee-signout" onClick={handleSignOut}><LogOut className="w-4 h-4" /> Sign out</button>
+                </div>
+              </section>
+              {!emailVerified ? (
+                <section className="employee-verification-card">
+                  <span className="employee-verification-icon"><Mail className="w-6 h-6" /></span>
+                  <div>
+                    <h2>Verify your institutional email</h2>
+                    <p>We have not yet received email verification for {employeeFormUser.email}. Open the verification link sent to your inbox before uploading a document.</p>
+                    <div className="employee-verification-actions">
+                      <button type="button" className="employee-primary-button" onClick={handleEmployeeRefreshVerification}>I have verified — refresh status</button>
+                      <button type="button" className="employee-secondary-button" onClick={handleEmployeeResendVerification}>Resend verification email</button>
+                    </div>
+                  </div>
+                </section>
+              ) : (
+                <section className="employee-panel">
+                  <div className="employee-panel-heading">
+                    <span className="employee-panel-icon upload"><Upload className="w-5 h-5" /></span>
+                    <div>
+                      <span className="employee-overline">DOCUMENT SUBMISSION</span>
+                      <h2>Upload signed undertaking</h2>
+                      <p>Check your details and upload a clear, complete copy of the signed undertaking.</p>
+                    </div>
+                  </div>
+                  <form className="employee-form" onSubmit={handleEmployeeUpload}>
+                    <div className="employee-form-two">
+                      <label><span>Employee name</span><input type="text" value={employeeName} onChange={(event) => setEmployeeName(event.target.value)} maxLength={120} required /></label>
+                      <label><span>Employee ID</span><input type="text" value={employeeId} onChange={(event) => setEmployeeId(event.target.value)} maxLength={50} required /></label>
+                    </div>
+                    <label><span>Department</span><input type="text" value={employeeDepartment} onChange={(event) => setEmployeeDepartment(event.target.value)} maxLength={100} required /></label>
+                    <div className="employee-file-drop">
+                      <input id="employee-undertaking-file" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" onChange={(event) => setEmployeeFile(event.target.files?.[0] || null)} />
+                      <label htmlFor="employee-undertaking-file">
+                        <CloudUpload className="w-8 h-8" />
+                        <strong>{employeeFile ? employeeFile.name : 'Choose your undertaking document'}</strong>
+                        <span>PDF, JPG or PNG · Maximum file size 10 MB</span>
+                        <em>Browse files</em>
+                      </label>
+                    </div>
+                    {employeeUploadBusy && (
+                      <div className="employee-upload-progress">
+                        <div><span>Uploading document…</span><strong>{employeeUploadProgress}%</strong></div>
+                        <div className="employee-progress-track"><span style={{ width: employeeUploadProgress + '%' }} /></div>
+                      </div>
+                    )}
+                    <label className="employee-consent">
+                      <input type="checkbox" checked={employeeConsent} onChange={(event) => setEmployeeConsent(event.target.checked)} />
+                      <span>I confirm that this is my signed undertaking and the information entered above is correct. I understand that the submission will be verified by the authorised AIIMS Raipur administrator.</span>
+                    </label>
+                    <button type="submit" className="employee-primary-button" disabled={employeeUploadBusy}>
+                      {employeeUploadBusy ? 'Uploading…' : 'Submit undertaking'}
+                      <Upload className="w-4 h-4" />
+                    </button>
+                  </form>
+                </section>
+              )}
+              {employeeError && <p className="employee-feedback error" role="alert">{employeeError}</p>}
+              {employeeNotice && <p className="employee-feedback success" role="status">{employeeNotice}</p>}
+              {emailVerified && (
+                <section className="employee-panel">
+                  <div className="employee-panel-heading employee-history-heading">
+                    <div>
+                      <span className="employee-overline">SUBMISSION HISTORY</span>
+                      <h2>Your submitted documents</h2>
+                      <p>Track the review status of each undertaking you have uploaded.</p>
+                    </div>
+                    <button type="button" className="employee-secondary-button" onClick={() => setEmployeeUploadRefresh((value) => value + 1)} disabled={employeeUploadsLoading}>
+                      <RefreshCw className="w-4 h-4" /> Refresh
+                    </button>
+                  </div>
+                  {employeeUploadsLoading ? (
+                    <p className="employee-history-empty">Loading your submissions…</p>
+                  ) : employeeUploads.length ? (
+                    <div className="employee-submission-list">
+                      {employeeUploads.map((item) => (
+                        <article className="employee-submission-row" key={item.fullPath}>
+                          <span className="employee-file-icon"><FileText className="w-5 h-5" /></span>
+                          <div className="employee-submission-info">
+                            <strong>{item.customMetadata.employeeName || item.name}</strong>
+                            <span>{item.name} · {item.timeCreated ? new Date(item.timeCreated).toLocaleString('en-IN') : 'Date not available'}</span>
+                            {item.customMetadata.adminRemark && <small>Administrator remark: {item.customMetadata.adminRemark}</small>}
+                          </div>
+                          <span className={'employee-status-pill status-' + String(item.customMetadata.status || 'Submitted').toLowerCase()}>{item.customMetadata.status || 'Submitted'}</span>
+                        </article>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="employee-history-empty"><FileText className="w-7 h-7" /><strong>No undertaking submitted yet</strong><span>Your document status will appear here after submission.</span></div>
+                  )}
+                </section>
+              )}
+            </>
+          )}
+        </main>
+        <footer className="employee-portal-footer">All India Institute of Medical Sciences, Raipur · Staff Undertaking Management</footer>
+      </div>
+    );
+  }
+
   if (!adminUser) {
     return (
       <div className="portal-login-bg relative overflow-hidden">
