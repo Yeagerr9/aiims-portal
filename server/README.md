@@ -31,7 +31,7 @@ HOST=127.0.0.1
 DATA_DIR=/srv/aiims-undertaking/private-data
 CORS_ORIGINS=https://aiims-compliance-portal.web.app,https://aiims-compliance-portal.firebaseapp.com
 ADMIN_EMAIL=cybersecurity@aiimsraipur.edu.in
-node server/server.js
+cd server && npm start
 ~~~
 
 Do not use the example storage path until the server administrator has approved and provisioned it. The process creates the data directory with restrictive permissions, but the underlying volume must also have institutional access controls, encryption at rest, backups, monitoring, and a records-retention schedule.
@@ -52,7 +52,7 @@ Authentication is a Firebase ID token in the Authorization: Bearer header. The A
 ## Reverse proxy and deployment
 
 1. Obtain approval for the host, storage location, document retention, backups, access controls, and network exposure.
-2. Install Node.js 22 on the approved server and deploy this repository's server/ directory through the institution's approved change process.
+2. Install Node.js 22 on the approved server and deploy this repository's server/ directory (including server/package.json) through the institution's approved change process.
 3. Configure a dedicated non-privileged OS service account. Set DATA_DIR to a private volume outside the web root and ensure the process cannot write to application code or other server areas.
 4. Run the service behind the approved HTTPS reverse proxy. Proxy /api/ to http://127.0.0.1:8080/api/ (or configure the listener and proxy path consistently). Do not expose the Node listener directly to the public internet.
 5. Set CORS_ORIGINS to the exact production website origin(s). Do not use *.
